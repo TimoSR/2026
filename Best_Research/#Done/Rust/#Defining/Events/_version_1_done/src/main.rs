@@ -11,43 +11,110 @@ fn key_down(vk: i32) -> bool {
     unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 }
 }
 
+type Subscriber = Box<dyn FnMut()>;
+
 struct Button {
     vk: i32,
     was_down: bool,
-    on_press: Box<dyn FnMut()>,
+
+    on_press: Vec<Subscriber>,
+    on_release: Vec<Subscriber>,
+    while_down: Vec<Subscriber>,
 }
 
 impl Button {
-    fn new<F>(vk: i32, on_press: F) -> Self
+    fn new(vk: i32) -> Self {
+        Self {
+            vk,
+            was_down: false,
+            on_press: Vec::new(),
+            on_release: Vec::new(),
+            while_down: Vec::new(),
+        }
+    }
+
+    fn on_press<F>(&mut self, callback: F)
     where
         F: FnMut() + 'static,
     {
-        return Self {
-            vk,
-            was_down: false,
-            on_press: Box::new(on_press),
-        }
+        self.on_press.push(Box::new(callback));
+    }
+
+    fn on_release<F>(&mut self, callback: F)
+    where
+        F: FnMut() + 'static,
+    {
+        self.on_release.push(Box::new(callback));
+    }
+
+    fn while_down<F>(&mut self, callback: F)
+    where
+        F: FnMut() + 'static,
+    {
+        self.while_down.push(Box::new(callback));
     }
 
     fn update(&mut self) {
         let is_down = key_down(self.vk);
 
-        // Rising edge: up -> down
+        // up -> down
         if is_down && !self.was_down {
-            (self.on_press)();
+            for subscriber in &mut self.on_press {
+                subscriber();
+            }
         }
 
-        return self.was_down = is_down;
+        // down -> up
+        if !is_down && self.was_down {
+            for subscriber in &mut self.on_release {
+                subscriber();
+            }
+        }
+
+        // down -> down
+        if is_down {
+            for subscriber in &mut self.while_down {
+                subscriber();
+            }
+        }
+
+        self.was_down = is_down;
     }
 }
 
 fn listen_for_input() {
-    let mut buttons = [
-        Button::new(VK_W, || println!("W pressed")),
-        Button::new(VK_A, || println!("A pressed")),
-        Button::new(VK_S, || println!("S pressed")),
-        Button::new(VK_D, || println!("D pressed")),
-    ];
+    let mut w = Button::new(VK_W);
+    let mut a = Button::new(VK_A);
+    let mut s = Button::new(VK_S);
+    let mut d = Button::new(VK_D);
+
+    // Multiple systems can subscribe to the same button.
+
+    w.on_press(|| {
+        println!("MovementSystem: W pressed");
+    });
+
+    w.on_press(|| {
+        println!("AnimationSystem: start running forward");
+    });
+
+    w.while_down(|| {
+        println!("MovementSystem: moving forward");
+    });
+
+    w.on_release(|| {
+        println!("MovementSystem: W released");
+    });
+
+    w.on_release(|| {
+        println!("AnimationSystem: stop running forward");
+    });
+
+    a.on_press(|| println!("A pressed"));
+    s.on_press(|| println!("S pressed"));
+    d.on_press(|| println!("D pressed"));
+
+    let mut buttons = [w, a, s, d];
 
     println!("Listening...\nPress ESC to exit.");
 
