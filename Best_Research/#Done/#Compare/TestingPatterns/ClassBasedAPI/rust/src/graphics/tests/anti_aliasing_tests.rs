@@ -52,7 +52,11 @@ fn matrix_anti_aliasing_choices()
     for case in matrix
     {
         assert_eq!(case.anti_aliasing.mode, case.mode, "{} mode", case.scenario);
-        assert_eq!(case.anti_aliasing.msaa_samples, case.msaa_samples, "{} samples", case.scenario);
+        assert_eq!(
+            case.anti_aliasing.msaa_samples, case.msaa_samples,
+            "{} samples",
+            case.scenario
+        );
     }
 }
 

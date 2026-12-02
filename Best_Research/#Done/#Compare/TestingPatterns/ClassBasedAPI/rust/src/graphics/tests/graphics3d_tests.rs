@@ -61,7 +61,10 @@ fn list_the_profiles_for_a_settings_menu()
     let mut menu_lines = Vec::new();
     for description in Graphics3D::profiles()
     {
-        menu_lines.push(format!("{}: {}", description.profile, description.intended_use));
+        menu_lines.push(format!(
+            "{}: {}",
+            description.profile, description.intended_use
+        ));
     }
 
     assert_eq!(

@@ -44,6 +44,11 @@ fn matrix_presets()
 
     for case in matrix
     {
-        assert_eq!(case.preset, Resolution::new(case.width, case.height), "{}", case.preset_name);
+        assert_eq!(
+            case.preset,
+            Resolution::new(case.width, case.height),
+            "{}",
+            case.preset_name
+        );
     }
 }

@@ -5,15 +5,15 @@
 //! create a configuration, the matrices at the end list every rule.
 
 use crate::graphics::anti_aliasing::{AntiAliasing, AntiAliasingMode};
-use crate::graphics::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality};
-use crate::graphics::render_engine_configuration::{RenderEngineConfiguration, build_options};
+use crate::graphics::quality_settings::{
+    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
+};
+use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
 use crate::graphics::render_profile::RenderProfile;
 use crate::graphics::resolution::Resolution;
 
-fn build_error(configuration: &RenderEngineConfiguration) -> Option<String>
-{
-    match build_options(configuration)
-    {
+fn build_error(configuration: &RenderEngineConfiguration) -> Option<String> {
+    match build_options(configuration) {
         Ok(_) => return None,
         Err(message) => return Some(message),
     }
@@ -26,8 +26,7 @@ fn build_error(configuration: &RenderEngineConfiguration) -> Option<String>
 /// `default()` needs no arguments and is valid as it is:
 /// Vulkan at Full HD, 60 FPS, medium shadows, and nothing extra switched on.
 #[test]
-fn default_is_a_complete_configuration() -> Result<(), String>
-{
+fn default_is_a_complete_configuration() -> Result<(), String> {
     let configuration = RenderEngineConfiguration::default();
 
     assert_eq!(configuration.render_backend, RenderBackend::Vulkan);
@@ -49,8 +48,7 @@ fn default_is_a_complete_configuration() -> Result<(), String>
 /// The intended way to customise: name only the settings you want to change
 /// and let `..default()` fill in the rest.
 #[test]
-fn override_only_the_settings_you_care_about()
-{
+fn override_only_the_settings_you_care_about() {
     let configuration = RenderEngineConfiguration {
         resolution: Resolution::UHD_4K,
         target_frame_rate: FrameRate::Uncapped,
@@ -66,37 +64,9 @@ fn override_only_the_settings_you_care_about()
     assert_eq!(configuration.shadow_quality, ShadowQuality::Medium);
 }
 
-/// `new` is for callers that want to state every setting explicitly, in order:
-/// backend, resolution, shadows, anti-aliasing, frame rate, v-sync,
-/// diagnostics, rendering enabled.
-#[test]
-fn new_states_every_setting_explicitly()
-{
-    let configuration = RenderEngineConfiguration::new(
-        RenderBackend::Metal,
-        Resolution::QHD,
-        ShadowQuality::High,
-        AntiAliasing::msaa(4),
-        FrameRate::Fps120,
-        true,
-        DiagnosticsLevel::Overlay,
-        false,
-    );
-
-    assert_eq!(configuration.render_backend, RenderBackend::Metal);
-    assert_eq!(configuration.resolution, Resolution::QHD);
-    assert_eq!(configuration.shadow_quality, ShadowQuality::High);
-    assert_eq!(configuration.anti_aliasing, AntiAliasing::msaa(4));
-    assert_eq!(configuration.target_frame_rate, FrameRate::Fps120);
-    assert_eq!(configuration.v_sync_enabled, true);
-    assert_eq!(configuration.diagnostics_level, DiagnosticsLevel::Overlay);
-    assert_eq!(configuration.rendering_enabled, false);
-}
-
 /// `from_profile` gives a ready-made starting point that you can then adjust.
 #[test]
-fn from_profile_is_a_starting_point_you_can_adjust()
-{
+fn from_profile_is_a_starting_point_you_can_adjust() {
     let mut configuration = RenderEngineConfiguration::from_profile(RenderProfile::Performance);
     configuration.resolution = Resolution::UHD_4K;
 
@@ -111,8 +81,7 @@ fn from_profile_is_a_starting_point_you_can_adjust()
 /// `set_metadata` attaches free-form labels. Setting the same key again
 /// replaces the earlier value.
 #[test]
-fn set_metadata_labels_a_configuration()
-{
+fn set_metadata_labels_a_configuration() {
     let mut configuration = RenderEngineConfiguration::default();
 
     configuration.set_metadata("environment", "production");
@@ -120,8 +89,14 @@ fn set_metadata_labels_a_configuration()
     configuration.set_metadata("scene", "runway");
 
     assert_eq!(configuration.metadata.len(), 2);
-    assert_eq!(configuration.metadata.get("environment"), Some(&"production".to_string()));
-    assert_eq!(configuration.metadata.get("scene"), Some(&"runway".to_string()));
+    assert_eq!(
+        configuration.metadata.get("environment"),
+        Some(&"production".to_string())
+    );
+    assert_eq!(
+        configuration.metadata.get("scene"),
+        Some(&"runway".to_string())
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -131,8 +106,7 @@ fn set_metadata_labels_a_configuration()
 /// `build_options` validates a configuration and returns the options the
 /// engine runs with. Every setting, including metadata, is carried over.
 #[test]
-fn build_options_carries_the_configuration_over() -> Result<(), String>
-{
+fn build_options_carries_the_configuration_over() -> Result<(), String> {
     let mut configuration = RenderEngineConfiguration {
         render_backend: RenderBackend::DirectX12,
         resolution: Resolution::UHD_4K,
@@ -162,10 +136,8 @@ fn build_options_carries_the_configuration_over() -> Result<(), String>
 
 /// Matrix: what each `DiagnosticsLevel` switches on.
 #[test]
-fn matrix_diagnostics_level_to_enabled_tools() -> Result<(), String>
-{
-    struct DiagnosticsCase
-    {
+fn matrix_diagnostics_level_to_enabled_tools() -> Result<(), String> {
+    struct DiagnosticsCase {
         diagnostics_level: DiagnosticsLevel,
         debug_overlay_enabled: bool,
         gpu_validation_enabled: bool,
@@ -179,8 +151,7 @@ fn matrix_diagnostics_level_to_enabled_tools() -> Result<(), String>
         DiagnosticsCase { diagnostics_level: DiagnosticsLevel::Full,       debug_overlay_enabled: true,  gpu_validation_enabled: true  },
     ];
 
-    for case in matrix
-    {
+    for case in matrix {
         let configuration = RenderEngineConfiguration {
             diagnostics_level: case.diagnostics_level,
             ..RenderEngineConfiguration::default()
@@ -206,8 +177,7 @@ fn matrix_diagnostics_level_to_enabled_tools() -> Result<(), String>
 /// Matrix: every `FrameRate` is a valid target. Unsupported frame rates
 /// cannot be written at all, so there are no rejected rows.
 #[test]
-fn matrix_every_frame_rate_is_accepted() -> Result<(), String>
-{
+fn matrix_every_frame_rate_is_accepted() -> Result<(), String> {
     let matrix = [
         FrameRate::Fps60,
         FrameRate::Fps120,
@@ -215,8 +185,7 @@ fn matrix_every_frame_rate_is_accepted() -> Result<(), String>
         FrameRate::Uncapped,
     ];
 
-    for target_frame_rate in matrix
-    {
+    for target_frame_rate in matrix {
         let configuration = RenderEngineConfiguration {
             target_frame_rate,
             ..RenderEngineConfiguration::default()
@@ -232,10 +201,8 @@ fn matrix_every_frame_rate_is_accepted() -> Result<(), String>
 
 /// Matrix: which MSAA sample counts `build_options` accepts.
 #[test]
-fn matrix_msaa_sample_counts()
-{
-    struct MsaaSampleCase
-    {
+fn matrix_msaa_sample_counts() {
+    struct MsaaSampleCase {
         samples: i32,
         accepted: bool,
     }
@@ -252,33 +219,32 @@ fn matrix_msaa_sample_counts()
         MsaaSampleCase { samples: 32, accepted: false },
     ];
 
-    for case in matrix
-    {
+    for case in matrix {
         let configuration = RenderEngineConfiguration {
             anti_aliasing: AntiAliasing::msaa(case.samples),
             ..RenderEngineConfiguration::default()
         };
 
-        let expected_error = if case.accepted
-        {
+        let expected_error = if case.accepted {
             None
-        }
-        else
-        {
+        } else {
             Some("MSAA samples must be one of: 2, 4, 8, or 16.".to_string())
         };
 
-        assert_eq!(build_error(&configuration), expected_error, "MSAA x{}", case.samples);
+        assert_eq!(
+            build_error(&configuration),
+            expected_error,
+            "MSAA x{}",
+            case.samples
+        );
     }
 }
 
 /// Matrix: every configuration `build_options` rejects, and the reason it
 /// gives. Each row changes exactly one setting on top of the defaults.
 #[test]
-fn matrix_rejected_configurations()
-{
-    struct RejectedConfigurationCase
-    {
+fn matrix_rejected_configurations() {
+    struct RejectedConfigurationCase {
         scenario: &'static str,
         configuration: RenderEngineConfiguration,
         expected_error: &'static str,
@@ -319,8 +285,7 @@ fn matrix_rejected_configurations()
         },
     ];
 
-    for case in matrix
-    {
+    for case in matrix {
         assert_eq!(
             build_error(&case.configuration),
             Some(case.expected_error.to_string()),

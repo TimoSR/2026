@@ -1,6 +1,8 @@
 use crate::graphics::render_engine::RenderEngine;
-use crate::graphics::render_engine_configuration::{RenderEngineConfiguration, build_options};
-use crate::graphics::render_profile::{RenderProfile, RenderProfileDescription, profile_description};
+use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
+use crate::graphics::render_profile::{
+    profile_description, RenderProfile, RenderProfileDescription,
+};
 
 pub struct Graphics3D;
 

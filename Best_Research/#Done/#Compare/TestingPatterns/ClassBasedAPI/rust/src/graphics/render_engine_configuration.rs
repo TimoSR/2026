@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
 use crate::graphics::anti_aliasing::{AntiAliasing, AntiAliasingMode};
-use crate::graphics::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality};
+use crate::graphics::quality_settings::{
+    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
+};
 use crate::graphics::render_options::RenderOptions;
-use crate::graphics::render_profile::{RenderProfile, profile_configuration};
+use crate::graphics::render_profile::{profile_configuration, RenderProfile};
 use crate::graphics::resolution::Resolution;
 
 #[derive(Clone, Debug)]
@@ -40,30 +42,6 @@ impl Default for RenderEngineConfiguration
 
 impl RenderEngineConfiguration
 {
-    pub fn new(
-        render_backend: RenderBackend,
-        resolution: Resolution,
-        shadow_quality: ShadowQuality,
-        anti_aliasing: AntiAliasing,
-        target_frame_rate: FrameRate,
-        v_sync_enabled: bool,
-        diagnostics_level: DiagnosticsLevel,
-        rendering_enabled: bool,
-    ) -> RenderEngineConfiguration
-    {
-        return RenderEngineConfiguration {
-            render_backend,
-            resolution,
-            shadow_quality,
-            anti_aliasing,
-            target_frame_rate,
-            v_sync_enabled,
-            diagnostics_level,
-            rendering_enabled,
-            metadata: BTreeMap::new(),
-        };
-    }
-
     pub fn from_profile(profile: RenderProfile) -> RenderEngineConfiguration
     {
         return profile_configuration(profile);

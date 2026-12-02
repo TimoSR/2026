@@ -1,8 +1,10 @@
 use std::fmt::{Display, Formatter};
 
 use crate::graphics::anti_aliasing::AntiAliasing;
-use crate::graphics::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality};
-use crate::graphics::render_engine_configuration::{RenderEngineConfiguration, build_options};
+use crate::graphics::quality_settings::{
+    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
+};
+use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
 use crate::graphics::render_options::RenderOptions;
 use crate::graphics::resolution::Resolution;
 
@@ -49,7 +51,8 @@ pub fn profile_description(profile: RenderProfile) -> RenderProfileDescription
         RenderProfile::Development => development_setup(),
     };
 
-    let options = build_options(&setup.configuration).expect("Internal profile configuration must be valid.");
+    let options =
+        build_options(&setup.configuration).expect("Internal profile configuration must be valid.");
 
     return RenderProfileDescription {
         profile,

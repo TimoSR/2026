@@ -6,7 +6,7 @@
 //! implementation.
 
 use crate::graphics::render_engine::{IRenderEngineContract, RenderEngine};
-use crate::graphics::render_engine_configuration::{RenderEngineConfiguration, build_options};
+use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
 
 type IRenderEngine = dyn IRenderEngineContract;
 
@@ -118,8 +118,18 @@ fn matrix_state_after_a_sequence_of_calls() -> Result<(), String>
 
         apply_calls(engine, &case.calls)?;
 
-        assert_eq!(engine.is_started(), case.is_started, "is_started: {}", case.scenario);
-        assert_eq!(engine.is_disposed(), case.is_disposed, "is_disposed: {}", case.scenario);
+        assert_eq!(
+            engine.is_started(),
+            case.is_started,
+            "is_started: {}",
+            case.scenario
+        );
+        assert_eq!(
+            engine.is_disposed(),
+            case.is_disposed,
+            "is_disposed: {}",
+            case.scenario
+        );
     }
 
     return Ok(());
@@ -182,9 +192,24 @@ fn matrix_refused_starts() -> Result<(), String>
 
         let start_result = engine.start();
 
-        assert_eq!(start_result, Err(case.expected_error.to_string()), "{}", case.scenario);
-        assert_eq!(engine.is_started(), started_before, "is_started unchanged: {}", case.scenario);
-        assert_eq!(engine.is_disposed(), disposed_before, "is_disposed unchanged: {}", case.scenario);
+        assert_eq!(
+            start_result,
+            Err(case.expected_error.to_string()),
+            "{}",
+            case.scenario
+        );
+        assert_eq!(
+            engine.is_started(),
+            started_before,
+            "is_started unchanged: {}",
+            case.scenario
+        );
+        assert_eq!(
+            engine.is_disposed(),
+            disposed_before,
+            "is_disposed unchanged: {}",
+            case.scenario
+        );
     }
 
     return Ok(());

@@ -2,8 +2,10 @@
 //! description or turn it into a configuration.
 
 use crate::graphics::anti_aliasing::AntiAliasingMode;
-use crate::graphics::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality};
-use crate::graphics::render_profile::{RenderProfile, profile_configuration, profile_description};
+use crate::graphics::quality_settings::{
+    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
+};
+use crate::graphics::render_profile::{profile_configuration, profile_description, RenderProfile};
 use crate::graphics::resolution::Resolution;
 
 /// One row per profile: its name and the settings it stands for.
@@ -110,16 +112,52 @@ fn matrix_profile_description_options()
         let options = description.options;
 
         assert_eq!(description.profile, case.profile);
-        assert!(!description.intended_use.is_empty(), "{} has an intended use", case.display_name);
+        assert!(
+            !description.intended_use.is_empty(),
+            "{} has an intended use",
+            case.display_name
+        );
 
-        assert_eq!(options.backend, case.backend, "{} backend", case.display_name);
-        assert_eq!(options.width, case.resolution.width, "{} width", case.display_name);
-        assert_eq!(options.height, case.resolution.height, "{} height", case.display_name);
-        assert_eq!(options.shadow_quality, case.shadow_quality, "{} shadows", case.display_name);
-        assert_eq!(options.anti_aliasing_mode, case.anti_aliasing_mode, "{} anti-aliasing", case.display_name);
-        assert_eq!(options.target_frame_rate, case.target_frame_rate, "{} frame rate", case.display_name);
-        assert_eq!(options.v_sync_enabled, case.v_sync_enabled, "{} v-sync", case.display_name);
-        assert_eq!(options.rendering_enabled, true, "{} rendering", case.display_name);
+        assert_eq!(
+            options.backend, case.backend,
+            "{} backend",
+            case.display_name
+        );
+        assert_eq!(
+            options.width, case.resolution.width,
+            "{} width",
+            case.display_name
+        );
+        assert_eq!(
+            options.height, case.resolution.height,
+            "{} height",
+            case.display_name
+        );
+        assert_eq!(
+            options.shadow_quality, case.shadow_quality,
+            "{} shadows",
+            case.display_name
+        );
+        assert_eq!(
+            options.anti_aliasing_mode, case.anti_aliasing_mode,
+            "{} anti-aliasing",
+            case.display_name
+        );
+        assert_eq!(
+            options.target_frame_rate, case.target_frame_rate,
+            "{} frame rate",
+            case.display_name
+        );
+        assert_eq!(
+            options.v_sync_enabled, case.v_sync_enabled,
+            "{} v-sync",
+            case.display_name
+        );
+        assert_eq!(
+            options.rendering_enabled, true,
+            "{} rendering",
+            case.display_name
+        );
     }
 }
 
@@ -131,12 +169,40 @@ fn matrix_profile_configurations()
     {
         let configuration = profile_configuration(case.profile);
 
-        assert_eq!(configuration.render_backend, case.backend, "{} backend", case.display_name);
-        assert_eq!(configuration.resolution, case.resolution, "{} resolution", case.display_name);
-        assert_eq!(configuration.shadow_quality, case.shadow_quality, "{} shadows", case.display_name);
-        assert_eq!(configuration.anti_aliasing.mode, case.anti_aliasing_mode, "{} anti-aliasing", case.display_name);
-        assert_eq!(configuration.target_frame_rate, case.target_frame_rate, "{} frame rate", case.display_name);
-        assert_eq!(configuration.v_sync_enabled, case.v_sync_enabled, "{} v-sync", case.display_name);
-        assert_eq!(configuration.diagnostics_level, case.diagnostics_level, "{} diagnostics", case.display_name);
+        assert_eq!(
+            configuration.render_backend, case.backend,
+            "{} backend",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.resolution, case.resolution,
+            "{} resolution",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.shadow_quality, case.shadow_quality,
+            "{} shadows",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.anti_aliasing.mode, case.anti_aliasing_mode,
+            "{} anti-aliasing",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.target_frame_rate, case.target_frame_rate,
+            "{} frame rate",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.v_sync_enabled, case.v_sync_enabled,
+            "{} v-sync",
+            case.display_name
+        );
+        assert_eq!(
+            configuration.diagnostics_level, case.diagnostics_level,
+            "{} diagnostics",
+            case.display_name
+        );
     }
 }

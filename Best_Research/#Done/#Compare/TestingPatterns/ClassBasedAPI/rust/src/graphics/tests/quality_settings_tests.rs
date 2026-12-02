@@ -51,7 +51,12 @@ fn matrix_frame_rates()
 
     for case in matrix
     {
-        assert_eq!(case.frame_rate.frames_per_second(), case.frames_per_second, "{}", case.display_name);
+        assert_eq!(
+            case.frame_rate.frames_per_second(),
+            case.frames_per_second,
+            "{}",
+            case.display_name
+        );
         assert_eq!(case.frame_rate.to_string(), case.display_name);
     }
 }
