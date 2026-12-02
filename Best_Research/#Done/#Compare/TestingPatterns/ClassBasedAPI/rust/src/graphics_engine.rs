@@ -5,7 +5,7 @@ use graphics3d_rust_alternative::graphics::render_engine_configuration::RenderEn
 use graphics3d_rust_alternative::graphics::render_profile::RenderProfile;
 use graphics3d_rust_alternative::graphics::resolution::Resolution;
 
-pub fn engine() -> Result<(), String>
+pub fn run() -> Result<(), String>
 {
     // for profile in Graphics3D::profiles()
     // {

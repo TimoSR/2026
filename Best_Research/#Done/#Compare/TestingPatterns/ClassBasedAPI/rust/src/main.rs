@@ -1,7 +1,7 @@
-mod engine;
+mod graphics_engine;
 
 fn main() -> Result<(), String>
 {
-    engine::engine()?;
+    graphics_engine::run()?;
     return Ok(());
 }
