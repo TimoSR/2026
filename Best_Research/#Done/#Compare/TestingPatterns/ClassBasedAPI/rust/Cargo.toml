@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "graphics3d"]
-default-members = [".", "graphics3d"]
+members = [".", "graphics_engine", "graphics_engine/graphics3d"]
+default-members = [".", "graphics_engine", "graphics_engine/graphics3d"]
 
 [dependencies]
-graphics3d = { path = "graphics3d" }
+graphics_engine = { path = "graphics_engine" }

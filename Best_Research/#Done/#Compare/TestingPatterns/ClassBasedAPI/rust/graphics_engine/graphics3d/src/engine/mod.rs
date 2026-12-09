@@ -22,54 +22,44 @@ pub struct RenderEngine
     disposed: bool,
 }
 
-/// Creates a `RenderEngine` with the `Balanced` profile.
-pub fn default() -> RenderEngine
-{
-    return RenderEngine {
-        config: Config::balanced(),
-        started: false,
-        disposed: false,
-    };
-}
-
-/// Validates `config` and creates a `RenderEngine`.
-pub fn new(config: Config) -> Result<RenderEngine, Error>
-{
-    config.validate()?;
-
-    return Ok(RenderEngine {
-        config,
-        started: false,
-        disposed: false,
-    });
-}
-
-/// Creates a `RenderEngine` configured with the `Balanced` profile.
-pub fn balanced() -> Result<RenderEngine, Error>
-{
-    return new(Config::balanced());
-}
-
-/// Creates a `RenderEngine` configured with the `Performance` profile.
-pub fn performance() -> Result<RenderEngine, Error>
-{
-    return new(Config::performance());
-}
-
-/// Creates a `RenderEngine` configured with the `Cinematic` profile.
-pub fn cinematic() -> Result<RenderEngine, Error>
-{
-    return new(Config::cinematic());
-}
-
-/// Creates a `RenderEngine` configured with the `Development` profile.
-pub fn development() -> Result<RenderEngine, Error>
-{
-    return new(Config::development());
-}
-
 impl RenderEngine
 {
+    /// Validates `config` and creates a `RenderEngine`.
+    pub fn new(config: Config) -> Result<RenderEngine, Error>
+    {
+        config.validate()?;
+
+        return Ok(RenderEngine {
+            config,
+            started: false,
+            disposed: false,
+        });
+    }
+
+    /// Creates a `RenderEngine` configured with the `Balanced` profile.
+    pub fn balanced() -> Result<RenderEngine, Error>
+    {
+        return RenderEngine::new(Config::balanced());
+    }
+
+    /// Creates a `RenderEngine` configured with the `Performance` profile.
+    pub fn performance() -> Result<RenderEngine, Error>
+    {
+        return RenderEngine::new(Config::performance());
+    }
+
+    /// Creates a `RenderEngine` configured with the `Cinematic` profile.
+    pub fn cinematic() -> Result<RenderEngine, Error>
+    {
+        return RenderEngine::new(Config::cinematic());
+    }
+
+    /// Creates a `RenderEngine` configured with the `Development` profile.
+    pub fn development() -> Result<RenderEngine, Error>
+    {
+        return RenderEngine::new(Config::development());
+    }
+
     pub fn start(&mut self) -> Result<(), Error>
     {
         if self.disposed
@@ -134,6 +124,18 @@ impl RenderEngine
     pub fn is_disposed(&self) -> bool
     {
         return self.disposed;
+    }
+}
+
+impl Default for RenderEngine
+{
+    fn default() -> RenderEngine
+    {
+        return RenderEngine {
+            config: Config::balanced(),
+            started: false,
+            disposed: false,
+        };
     }
 }
 
