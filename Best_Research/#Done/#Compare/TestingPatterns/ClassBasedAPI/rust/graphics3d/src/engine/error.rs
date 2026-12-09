@@ -1,9 +1,8 @@
-use std::error::Error;
 use std::fmt::{Display, Formatter};
 
 /// Errors returned when configuring or starting a `RenderEngine`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EngineError
+pub enum Error
 {
     /// `resolution.width` was zero or negative.
     InvalidResolutionWidth,
@@ -17,28 +16,28 @@ pub enum EngineError
     RenderingDisabled,
 }
 
-impl Display for EngineError
+impl Display for Error
 {
     fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
     {
         let message = match self
         {
-            EngineError::InvalidResolutionWidth => "resolution.width must be greater than zero.",
-            EngineError::InvalidResolutionHeight => "resolution.height must be greater than zero.",
-            EngineError::Disposed => "The render engine is disposed.",
-            EngineError::AlreadyStarted => "The render engine has already been started.",
-            EngineError::RenderingDisabled => "Rendering is disabled in the configured options.",
+            Error::InvalidResolutionWidth => "resolution.width must be greater than zero.",
+            Error::InvalidResolutionHeight => "resolution.height must be greater than zero.",
+            Error::Disposed => "The render engine is disposed.",
+            Error::AlreadyStarted => "The render engine has already been started.",
+            Error::RenderingDisabled => "Rendering is disabled in the configured options.",
         };
 
         return formatter.write_str(message);
     }
 }
 
-impl Error for EngineError {}
+impl std::error::Error for Error {}
 
-impl From<EngineError> for String
+impl From<Error> for String
 {
-    fn from(error: EngineError) -> String
+    fn from(error: Error) -> String
     {
         return error.to_string();
     }

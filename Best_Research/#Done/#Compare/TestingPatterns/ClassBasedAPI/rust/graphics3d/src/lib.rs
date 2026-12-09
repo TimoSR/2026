@@ -1,9 +1,8 @@
+/// Engine construction, preset profiles, and configuration.
 pub mod engine;
-mod engine_error;
-mod quality_settings;
-mod render_engine;
-mod render_engine_configuration;
-mod resolution;
+
+/// Configuration value types and helpers used to build an engine `Config`.
+pub mod settings;
 
 #[cfg(test)]
 mod tests;
@@ -20,14 +19,4 @@ macro_rules! metadata
         )*
         map
     }};
-}
-
-/// Configuration value types and helpers used to build an engine `Config`.
-pub mod settings
-{
-    pub use crate::quality_settings::{
-        AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync,
-    };
-    pub use crate::render_engine_configuration::metadata;
-    pub use crate::resolution::Resolution;
 }

@@ -1,18 +1,16 @@
 use std::collections::BTreeMap;
 
-use crate::engine_error::EngineError;
-use crate::quality_settings::{
-    AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync,
+use crate::engine::Error;
+use crate::settings::{
+    AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, Resolution, ShadowQuality, VSync,
 };
-use crate::resolution::Resolution;
 
-pub type RenderConfig = RenderEngineConfiguration;
 pub type Metadata = BTreeMap<String, String>;
 
 /// Builds a metadata map with a single key-value pair for use inside a `Config` literal.
 pub fn metadata(key: &str, value: &str) -> Metadata
 {
-    return RenderEngineConfiguration::metadata(key, value);
+    return Config::metadata(key, value);
 }
 
 /// Configuration used to create and validate a `RenderEngine`.
@@ -20,7 +18,7 @@ pub fn metadata(key: &str, value: &str) -> Metadata
 /// Use `Config::default()` or a preset (`Config::cinematic()`, `Config::performance()`, etc.)
 /// with struct update syntax (`..Config::default()`) to override only the fields you care about.
 #[derive(Clone, Debug)]
-pub struct RenderEngineConfiguration
+pub struct Config
 {
     /// Graphics API backend to render with (default: `RenderBackend::Vulkan`).
     pub render_backend: RenderBackend,
@@ -42,11 +40,11 @@ pub struct RenderEngineConfiguration
     pub metadata: Metadata,
 }
 
-impl Default for RenderEngineConfiguration
+impl Default for Config
 {
-    fn default() -> RenderEngineConfiguration
+    fn default() -> Config
     {
-        return RenderEngineConfiguration {
+        return Config {
             render_backend: RenderBackend::Vulkan,
             resolution: Resolution::FULL_HD,
             shadow_quality: ShadowQuality::Medium,
@@ -60,12 +58,12 @@ impl Default for RenderEngineConfiguration
     }
 }
 
-impl RenderEngineConfiguration
+impl Config
 {
     /// General gameplay across typical desktop hardware.
-    pub fn balanced() -> RenderEngineConfiguration
+    pub fn balanced() -> Config
     {
-        return RenderEngineConfiguration {
+        return Config {
             render_backend: RenderBackend::Vulkan,
             resolution: Resolution::FULL_HD,
             shadow_quality: ShadowQuality::Medium,
@@ -73,14 +71,14 @@ impl RenderEngineConfiguration
             target_frame_rate: FrameRate::Fps60,
             v_sync: VSync::On,
             diagnostics_level: DiagnosticsLevel::Off,
-            ..RenderEngineConfiguration::default()
+            ..Config::default()
         };
     }
 
     /// High FPS for competitive gameplay.
-    pub fn performance() -> RenderEngineConfiguration
+    pub fn performance() -> Config
     {
-        return RenderEngineConfiguration {
+        return Config {
             render_backend: RenderBackend::DirectX12,
             resolution: Resolution::FULL_HD,
             shadow_quality: ShadowQuality::Low,
@@ -88,14 +86,14 @@ impl RenderEngineConfiguration
             target_frame_rate: FrameRate::Fps144,
             v_sync: VSync::Off,
             diagnostics_level: DiagnosticsLevel::Off,
-            ..RenderEngineConfiguration::default()
+            ..Config::default()
         };
     }
 
     /// Visual quality focused scenes and demos.
-    pub fn cinematic() -> RenderEngineConfiguration
+    pub fn cinematic() -> Config
     {
-        return RenderEngineConfiguration {
+        return Config {
             render_backend: RenderBackend::Vulkan,
             resolution: Resolution::QHD,
             shadow_quality: ShadowQuality::Ultra,
@@ -103,14 +101,14 @@ impl RenderEngineConfiguration
             target_frame_rate: FrameRate::Fps60,
             v_sync: VSync::On,
             diagnostics_level: DiagnosticsLevel::Off,
-            ..RenderEngineConfiguration::default()
+            ..Config::default()
         };
     }
 
     /// Debugging and validation while building features.
-    pub fn development() -> RenderEngineConfiguration
+    pub fn development() -> Config
     {
-        return RenderEngineConfiguration {
+        return Config {
             render_backend: RenderBackend::OpenGL,
             resolution: Resolution::new(1600, 900),
             shadow_quality: ShadowQuality::Off,
@@ -118,7 +116,7 @@ impl RenderEngineConfiguration
             target_frame_rate: FrameRate::Fps60,
             v_sync: VSync::Off,
             diagnostics_level: DiagnosticsLevel::Full,
-            ..RenderEngineConfiguration::default()
+            ..Config::default()
         };
     }
 
@@ -136,16 +134,16 @@ impl RenderEngineConfiguration
         self.metadata.insert(key.to_string(), value.to_string());
     }
 
-    pub fn validate(&self) -> Result<(), EngineError>
+    pub fn validate(&self) -> Result<(), Error>
     {
         if self.resolution.width <= 0
         {
-            return Err(EngineError::InvalidResolutionWidth);
+            return Err(Error::InvalidResolutionWidth);
         }
 
         if self.resolution.height <= 0
         {
-            return Err(EngineError::InvalidResolutionHeight);
+            return Err(Error::InvalidResolutionHeight);
         }
 
         return Ok(());

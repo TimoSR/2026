@@ -1,5 +1,5 @@
-use crate::quality_settings::AntiAliasing;
-use crate::render_engine_configuration::RenderEngineConfiguration;
+use crate::engine::Config as RenderEngineConfiguration;
+use crate::settings::AntiAliasing;
 
 #[test]
 fn pick_a_preset_for_a_configuration()

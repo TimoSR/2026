@@ -1,9 +1,7 @@
-use crate::engine_error::EngineError;
-use crate::quality_settings::{
-    AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync,
+use crate::engine::{Config as RenderEngineConfiguration, Error as EngineError};
+use crate::settings::{
+    AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, Resolution, ShadowQuality, VSync,
 };
-use crate::render_engine_configuration::RenderEngineConfiguration;
-use crate::resolution::Resolution;
 
 #[test]
 fn default_is_a_complete_configuration() -> Result<(), EngineError>

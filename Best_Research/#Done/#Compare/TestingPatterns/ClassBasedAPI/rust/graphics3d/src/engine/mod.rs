@@ -1,10 +1,13 @@
-use crate::engine_error::EngineError;
-use crate::render_engine_configuration::RenderConfig;
+pub(crate) mod config;
+mod error;
+
+pub use config::Config;
+pub use error::Error;
 
 #[cfg(test)]
 pub trait IRenderEngineContract
 {
-    fn start(&mut self) -> Result<(), EngineError>;
+    fn start(&mut self) -> Result<(), Error>;
     fn stop(&mut self);
     fn dispose(&mut self);
     fn is_started(&self) -> bool;
@@ -14,59 +17,74 @@ pub trait IRenderEngineContract
 #[derive(Debug)]
 pub struct RenderEngine
 {
-    config: RenderConfig,
+    config: Config,
     started: bool,
     disposed: bool,
 }
 
+/// Creates a `RenderEngine` with the `Balanced` profile.
+pub fn default() -> RenderEngine
+{
+    return RenderEngine {
+        config: Config::balanced(),
+        started: false,
+        disposed: false,
+    };
+}
+
+/// Validates `config` and creates a `RenderEngine`.
+pub fn new(config: Config) -> Result<RenderEngine, Error>
+{
+    config.validate()?;
+
+    return Ok(RenderEngine {
+        config,
+        started: false,
+        disposed: false,
+    });
+}
+
+/// Creates a `RenderEngine` configured with the `Balanced` profile.
+pub fn balanced() -> Result<RenderEngine, Error>
+{
+    return new(Config::balanced());
+}
+
+/// Creates a `RenderEngine` configured with the `Performance` profile.
+pub fn performance() -> Result<RenderEngine, Error>
+{
+    return new(Config::performance());
+}
+
+/// Creates a `RenderEngine` configured with the `Cinematic` profile.
+pub fn cinematic() -> Result<RenderEngine, Error>
+{
+    return new(Config::cinematic());
+}
+
+/// Creates a `RenderEngine` configured with the `Development` profile.
+pub fn development() -> Result<RenderEngine, Error>
+{
+    return new(Config::development());
+}
+
 impl RenderEngine
 {
-    pub fn new(config: RenderConfig) -> Result<RenderEngine, EngineError>
-    {
-        config.validate()?;
-
-        return Ok(RenderEngine {
-            config,
-            started: false,
-            disposed: false,
-        });
-    }
-
-    pub fn balanced() -> Result<RenderEngine, EngineError>
-    {
-        return RenderEngine::new(RenderConfig::balanced());
-    }
-
-    pub fn performance() -> Result<RenderEngine, EngineError>
-    {
-        return RenderEngine::new(RenderConfig::performance());
-    }
-
-    pub fn cinematic() -> Result<RenderEngine, EngineError>
-    {
-        return RenderEngine::new(RenderConfig::cinematic());
-    }
-
-    pub fn development() -> Result<RenderEngine, EngineError>
-    {
-        return RenderEngine::new(RenderConfig::development());
-    }
-
-    pub fn start(&mut self) -> Result<(), EngineError>
+    pub fn start(&mut self) -> Result<(), Error>
     {
         if self.disposed
         {
-            return Err(EngineError::Disposed);
+            return Err(Error::Disposed);
         }
 
         if self.started
         {
-            return Err(EngineError::AlreadyStarted);
+            return Err(Error::AlreadyStarted);
         }
 
         if !self.config.rendering_enabled
         {
-            return Err(EngineError::RenderingDisabled);
+            return Err(Error::RenderingDisabled);
         }
 
         self.started = true;
@@ -119,18 +137,6 @@ impl RenderEngine
     }
 }
 
-impl Default for RenderEngine
-{
-    fn default() -> RenderEngine
-    {
-        return RenderEngine {
-            config: RenderConfig::balanced(),
-            started: false,
-            disposed: false,
-        };
-    }
-}
-
 impl Drop for RenderEngine
 {
     fn drop(&mut self)
@@ -142,7 +148,7 @@ impl Drop for RenderEngine
 #[cfg(test)]
 impl IRenderEngineContract for RenderEngine
 {
-    fn start(&mut self) -> Result<(), EngineError>
+    fn start(&mut self) -> Result<(), Error>
     {
         return RenderEngine::start(self);
     }
