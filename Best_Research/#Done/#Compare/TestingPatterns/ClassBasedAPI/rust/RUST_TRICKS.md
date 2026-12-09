@@ -44,23 +44,38 @@ mod tests;
 - `tests` and any `#[cfg(test)]`-only helpers are only compiled during `cargo test` (never in `cargo build` or `cargo run`).
 - Because `tests` is a child module inside `graphics3d`, it can access both public API items and private internal submodules (`crate::...`) for thorough unit testing.
 
-## 4. Module Flattening (Clean Public Surface)
+## 4. Modules, Flattening, and Direct Crate Access
 
-Keep internal implementation files private in `graphics3d/src/lib.rs`, and re-export only what callers need:
+### Keep `lib.rs` and `mod.rs` as Pure Tables of Contents
+
+Put implementation code in named `.rs` files (`demo.rs`, `render_engine.rs`, `config.rs`, `error.rs`) and use `lib.rs` / `mod.rs` only to declare submodules and re-export the public surface:
 
 ```rust
-mod anti_aliasing;
-mod render_engine;
-mod render_engine_configuration;
+// graphics_engine/src/lib.rs
+mod demo;
 
-pub use crate::anti_aliasing::AntiAliasing;
-
-pub mod engine {
-    use crate::render_engine::RenderEngine;
-    pub use crate::render_engine_configuration::RenderEngineConfiguration as Config;
-    // ...
-}
+pub use demo::run;
 ```
+
+```rust
+// graphics3d/src/lib.rs
+mod engine;
+pub mod settings;
+
+pub use crate::engine::{Config, Error as EngineError, RenderEngine as Engine};
+```
+
+### Why `graphics_engine::run()` Works Without `use`
+
+1. **`pub use demo::run;`** re-exports `run` at the root of `graphics_engine`, hiding the internal `demo` module.
+2. **Extern prelude (Rust 2021/2024)**: Every crate listed in `[dependencies]` in `Cargo.toml` (`graphics_engine = { path = "graphics_engine" }`) is automatically in scope at the root of `main.rs`—no `use graphics_engine;` required.
+
+### Exporting a Macro Under a Submodule (`settings::metadata!`)
+
+`#[macro_export]` always places a macro at the crate root. To expose it under `graphics3d::settings::metadata!` instead:
+
+- Mark the macro `#[doc(hidden)] #[macro_export]` in `settings/metadata.rs`.
+- Re-export it inside `settings/mod.rs` with `pub use crate::metadata;`.
 
 ## 5. Formatting Across the Workspace (`rustfmt.toml` + Nightly)
 

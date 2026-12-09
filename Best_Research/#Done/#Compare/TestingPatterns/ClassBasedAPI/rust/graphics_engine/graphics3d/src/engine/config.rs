@@ -7,12 +7,6 @@ use crate::settings::{
 
 pub type Metadata = BTreeMap<String, String>;
 
-/// Builds a metadata map with a single key-value pair for use inside a `Config` literal.
-pub fn metadata(key: &str, value: &str) -> Metadata
-{
-    return Config::metadata(key, value);
-}
-
 /// Configuration used to create and validate a `RenderEngine`.
 ///
 /// Use `Config::default()` or a preset (`Config::cinematic()`, `Config::performance()`, etc.)
