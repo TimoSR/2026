@@ -1,8 +1,8 @@
 //! How to choose anti-aliasing: use a preset, or `msaa(samples)` when you
 //! want multisampling.
 
-use crate::graphics::anti_aliasing::{AntiAliasing, AntiAliasingMode};
-use crate::graphics::render_engine_configuration::RenderEngineConfiguration;
+use crate::anti_aliasing::{AntiAliasing, AntiAliasingMode};
+use crate::render_engine_configuration::RenderEngineConfiguration;
 
 /// The presets `NONE`, `FXAA` and `TAA` are the normal way to pick
 /// anti-aliasing; they go straight into a configuration.

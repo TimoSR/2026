@@ -1,45 +1,30 @@
-use graphics3d_rust_alternative::graphics::anti_aliasing::AntiAliasing;
-use graphics3d_rust_alternative::graphics::graphics3d::Graphics3D;
-use graphics3d_rust_alternative::graphics::quality_settings::{
-    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
-};
-use graphics3d_rust_alternative::graphics::render_engine_configuration::RenderEngineConfiguration;
-use graphics3d_rust_alternative::graphics::resolution::Resolution;
+use graphics3d;
 
-pub fn run() -> Result<(), String> {
-    // for profile in Graphics3D::profiles()
-    // {
-    //     println!("{}: {}", profile.profile, profile.intended_use);
-    // }
-
-    let mut default_engine = Graphics3D::default();
+pub fn run() -> Result<(), String>
+{
+    let mut default_engine = graphics3d::engine::default();
     default_engine.start()?;
     default_engine.stop();
-    default_engine.dispose();
 
-    let mut custom_config_designated = RenderEngineConfiguration {
-        render_backend: RenderBackend::DirectX12,
-        resolution: Resolution::UHD_4K,
-        shadow_quality: ShadowQuality::Ultra,
-        anti_aliasing: AntiAliasing::FXAA,
-        target_frame_rate: FrameRate::Fps144,
-        v_sync_enabled: true,
-        diagnostics_level: DiagnosticsLevel::Full,
-        ..RenderEngineConfiguration::default()
+    let custom_config = graphics3d::engine::Config {
+        render_backend: graphics3d::settings::RenderBackend::DirectX12,
+        resolution: graphics3d::settings::Resolution::UHD_4K,
+        shadow_quality: graphics3d::settings::ShadowQuality::Ultra,
+        anti_aliasing: graphics3d::settings::AntiAliasing::FXAA,
+        target_frame_rate: graphics3d::settings::FrameRate::Fps144,
+        v_sync: graphics3d::settings::VSync::On,
+        diagnostics_level: graphics3d::settings::DiagnosticsLevel::Full,
+        metadata: graphics3d::settings::metadata("environment", "production"),
+        ..graphics3d::engine::Config::default()
     };
 
-    custom_config_designated.set_metadata("environment", "production");
+    let mut custom_engine = graphics3d::engine::new(custom_config)?;
+    custom_engine.start()?;
+    custom_engine.stop();
 
-    let mut custom_engine_designated = Graphics3D::configure(custom_config_designated)?;
-    custom_engine_designated.start()?;
-    custom_engine_designated.stop();
-    custom_engine_designated.dispose();
-
-    let cloned_profile_config = RenderEngineConfiguration::cinematic();
-    let mut cloned_profile_engine = Graphics3D::configure(cloned_profile_config)?;
-    cloned_profile_engine.start()?;
-    cloned_profile_engine.stop();
-    cloned_profile_engine.dispose();
+    let mut cinematic_engine = graphics3d::engine::cinematic()?;
+    cinematic_engine.start()?;
+    cinematic_engine.stop();
 
     return Ok(());
 }

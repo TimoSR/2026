@@ -1,7 +1,7 @@
 //! The quality setting enums: which values exist, how they are displayed,
 //! and how to read a frame limit from a `FrameRate`.
 
-use crate::graphics::quality_settings::{FrameRate, RenderBackend, ShadowQuality};
+use crate::quality_settings::{FrameRate, RenderBackend, ShadowQuality};
 
 /// `frames_per_second` returns the limit as a number, or `None` when the frame
 /// rate is uncapped. A frame limiter matches on it to decide how long one

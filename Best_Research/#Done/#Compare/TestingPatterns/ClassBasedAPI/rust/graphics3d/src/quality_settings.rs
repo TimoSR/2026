@@ -1,5 +1,6 @@
 use std::fmt::{Display, Formatter};
 
+/// Graphics API backend used for rendering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderBackend
 {
@@ -9,6 +10,7 @@ pub enum RenderBackend
     OpenGL,
 }
 
+/// Shadow rendering quality preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShadowQuality
 {
@@ -19,13 +21,42 @@ pub enum ShadowQuality
     Ultra,
 }
 
+/// Runtime diagnostics and GPU validation tools to enable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiagnosticsLevel
 {
+    /// No overlay or GPU validation.
     Off,
+    /// On-screen performance/debug overlay only.
     Overlay,
+    /// GPU API validation layer only.
     Validation,
+    /// Both debug overlay and GPU validation enabled.
     Full,
+}
+
+/// Vertical synchronization (V-Sync) state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VSync
+{
+    /// Unsynchronized presentation (lower latency, possible tearing).
+    Off,
+    /// Synchronize presentation with display refresh rate.
+    On,
+}
+
+impl Display for VSync
+{
+    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
+    {
+        let display_name = match self
+        {
+            VSync::Off => "Off",
+            VSync::On => "On",
+        };
+
+        return formatter.write_str(display_name);
+    }
 }
 
 /// The only frame rate targets the engine supports. Because this is an enum,

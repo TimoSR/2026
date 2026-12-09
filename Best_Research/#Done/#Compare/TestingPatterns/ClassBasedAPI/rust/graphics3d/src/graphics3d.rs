@@ -1,8 +1,6 @@
-use crate::graphics::render_engine::RenderEngine;
-use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
-use crate::graphics::render_profile::{
-    profile_description, RenderProfile, RenderProfileDescription,
-};
+use crate::render_engine::RenderEngine;
+use crate::render_engine_configuration::{RenderEngineConfiguration, build_options};
+use crate::render_profile::{RenderProfile, RenderProfileDescription, profile_description};
 
 pub struct Graphics3D;
 
@@ -33,13 +31,13 @@ impl Graphics3D
 
     pub fn default_profile(profile: RenderProfile) -> RenderEngine
     {
-        return RenderEngine::new(profile_description(profile).options);
+        return RenderEngine::from_options(profile_description(profile).options);
     }
 
     pub fn configure(configuration: RenderEngineConfiguration) -> Result<RenderEngine, String>
     {
         let options = build_options(&configuration)?;
 
-        return Ok(RenderEngine::new(options));
+        return Ok(RenderEngine::from_options(options));
     }
 }

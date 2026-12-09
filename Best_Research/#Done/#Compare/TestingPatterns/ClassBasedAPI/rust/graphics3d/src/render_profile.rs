@@ -1,12 +1,10 @@
 use std::fmt::{Display, Formatter};
 
-use crate::graphics::anti_aliasing::AntiAliasing;
-use crate::graphics::quality_settings::{
-    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
-};
-use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
-use crate::graphics::render_options::RenderOptions;
-use crate::graphics::resolution::Resolution;
+use crate::anti_aliasing::AntiAliasing;
+use crate::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync};
+use crate::render_engine_configuration::{RenderEngineConfiguration, build_options};
+use crate::render_options::RenderOptions;
+use crate::resolution::Resolution;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderProfile
@@ -17,6 +15,7 @@ pub enum RenderProfile
     Development,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Debug)]
 pub struct RenderProfileDescription
 {
@@ -78,7 +77,7 @@ fn balanced_setup() -> RenderProfileSetup
             shadow_quality: ShadowQuality::Medium,
             anti_aliasing: AntiAliasing::TAA,
             target_frame_rate: FrameRate::Fps60,
-            v_sync_enabled: true,
+            v_sync: VSync::On,
             diagnostics_level: DiagnosticsLevel::Off,
             ..RenderEngineConfiguration::default()
         },
@@ -95,7 +94,7 @@ fn performance_setup() -> RenderProfileSetup
             shadow_quality: ShadowQuality::Low,
             anti_aliasing: AntiAliasing::FXAA,
             target_frame_rate: FrameRate::Fps144,
-            v_sync_enabled: false,
+            v_sync: VSync::Off,
             diagnostics_level: DiagnosticsLevel::Off,
             ..RenderEngineConfiguration::default()
         },
@@ -112,7 +111,7 @@ fn cinematic_setup() -> RenderProfileSetup
             shadow_quality: ShadowQuality::Ultra,
             anti_aliasing: AntiAliasing::TAA,
             target_frame_rate: FrameRate::Fps60,
-            v_sync_enabled: true,
+            v_sync: VSync::On,
             diagnostics_level: DiagnosticsLevel::Off,
             ..RenderEngineConfiguration::default()
         },
@@ -129,7 +128,7 @@ fn development_setup() -> RenderProfileSetup
             shadow_quality: ShadowQuality::Off,
             anti_aliasing: AntiAliasing::NONE,
             target_frame_rate: FrameRate::Fps60,
-            v_sync_enabled: false,
+            v_sync: VSync::Off,
             diagnostics_level: DiagnosticsLevel::Full,
             ..RenderEngineConfiguration::default()
         },
@@ -163,7 +162,7 @@ pub fn profile_configuration(profile: RenderProfile) -> RenderEngineConfiguratio
         shadow_quality: options.shadow_quality,
         anti_aliasing: AntiAliasing::new(options.anti_aliasing_mode, options.msaa_samples),
         target_frame_rate: options.target_frame_rate,
-        v_sync_enabled: options.v_sync_enabled,
+        v_sync: options.v_sync,
         diagnostics_level,
         rendering_enabled: options.rendering_enabled,
         metadata: options.metadata,

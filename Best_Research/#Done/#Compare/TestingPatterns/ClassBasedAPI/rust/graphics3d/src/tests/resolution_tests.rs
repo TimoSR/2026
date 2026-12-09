@@ -1,7 +1,7 @@
 //! How to state a resolution: use a named preset, or `Resolution::new` for
 //! any other size.
 
-use crate::graphics::resolution::Resolution;
+use crate::resolution::Resolution;
 
 /// Use a preset when the size is a standard one; the name says what it is.
 #[test]

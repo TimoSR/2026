@@ -5,8 +5,8 @@
 //! `RenderEngine`, so these tests document the contract rather than one
 //! implementation.
 
-use crate::graphics::render_engine::{IRenderEngineContract, RenderEngine};
-use crate::graphics::render_engine_configuration::{build_options, RenderEngineConfiguration};
+use crate::render_engine::{IRenderEngineContract, RenderEngine};
+use crate::render_engine_configuration::RenderEngineConfiguration;
 
 type IRenderEngine = dyn IRenderEngineContract;
 
@@ -21,9 +21,7 @@ enum LifecycleCall
 
 fn engine_from(configuration: RenderEngineConfiguration) -> Result<RenderEngine, String>
 {
-    let options = build_options(&configuration)?;
-
-    return Ok(RenderEngine::new(options));
+    return RenderEngine::new(configuration);
 }
 
 fn apply_calls(engine: &mut IRenderEngine, calls: &[LifecycleCall]) -> Result<(), String>

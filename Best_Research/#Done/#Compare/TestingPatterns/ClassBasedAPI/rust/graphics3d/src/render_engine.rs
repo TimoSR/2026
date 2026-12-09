@@ -1,4 +1,6 @@
-use crate::graphics::render_options::RenderOptions;
+use crate::render_engine_configuration::{RenderConfig, build_options};
+use crate::render_options::RenderOptions;
+use crate::render_profile::{RenderProfile, profile_description};
 
 /// The contract every render engine honours. Used as an interface: code and
 /// tests that only need the lifecycle depend on `dyn IRenderEngineContract`
@@ -10,6 +12,7 @@ use crate::graphics::render_options::RenderOptions;
 ///   is disabled; a failed `start` leaves the engine unchanged.
 /// - `stop` and `dispose` never fail and are safe to call repeatedly.
 /// - A disposed engine is never started, and can never be started again.
+#[cfg(test)]
 pub trait IRenderEngineContract
 {
     fn start(&mut self) -> Result<(), String>;
@@ -29,7 +32,34 @@ pub struct RenderEngine
 
 impl RenderEngine
 {
-    pub fn new(options: RenderOptions) -> RenderEngine
+    pub fn new(configuration: RenderConfig) -> Result<RenderEngine, String>
+    {
+        let options = build_options(&configuration)?;
+
+        return Ok(RenderEngine::from_options(options));
+    }
+
+    pub fn balanced() -> Result<RenderEngine, String>
+    {
+        return RenderEngine::new(RenderConfig::balanced());
+    }
+
+    pub fn performance() -> Result<RenderEngine, String>
+    {
+        return RenderEngine::new(RenderConfig::performance());
+    }
+
+    pub fn cinematic() -> Result<RenderEngine, String>
+    {
+        return RenderEngine::new(RenderConfig::cinematic());
+    }
+
+    pub fn development() -> Result<RenderEngine, String>
+    {
+        return RenderEngine::new(RenderConfig::development());
+    }
+
+    pub fn from_options(options: RenderOptions) -> RenderEngine
     {
         return RenderEngine {
             options,
@@ -62,7 +92,7 @@ impl RenderEngine
             self.options.backend,
             self.options.width,
             self.options.height,
-            self.options.v_sync_enabled,
+            self.options.v_sync,
             self.options.shadow_quality,
             self.options.anti_aliasing_mode,
             self.options.msaa_samples,
@@ -107,9 +137,26 @@ impl RenderEngine
     }
 }
 
+impl Default for RenderEngine
+{
+    fn default() -> RenderEngine
+    {
+        return RenderEngine::from_options(profile_description(RenderProfile::Balanced).options);
+    }
+}
+
+impl Drop for RenderEngine
+{
+    fn drop(&mut self)
+    {
+        self.dispose();
+    }
+}
+
 // Macro suggestion: this impl only forwards each contract method to the
 // inherent method of the same name. A declarative macro (or a procedural
 // derive such as the `delegate` crate) could generate the forwarding.
+#[cfg(test)]
 impl IRenderEngineContract for RenderEngine
 {
     fn start(&mut self) -> Result<(), String>

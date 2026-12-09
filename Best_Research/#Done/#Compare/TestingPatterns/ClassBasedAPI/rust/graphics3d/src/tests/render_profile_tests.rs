@@ -1,12 +1,10 @@
 //! What each `RenderProfile` gives you, and how to read a profile's
 //! description or turn it into a configuration.
 
-use crate::graphics::anti_aliasing::AntiAliasingMode;
-use crate::graphics::quality_settings::{
-    DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
-};
-use crate::graphics::render_profile::{profile_configuration, profile_description, RenderProfile};
-use crate::graphics::resolution::Resolution;
+use crate::anti_aliasing::AntiAliasingMode;
+use crate::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync};
+use crate::render_profile::{RenderProfile, profile_configuration, profile_description};
+use crate::resolution::Resolution;
 
 /// One row per profile: its name and the settings it stands for.
 /// This table is the reference for what the profiles contain.
@@ -19,7 +17,7 @@ struct ProfileCase
     shadow_quality: ShadowQuality,
     anti_aliasing_mode: AntiAliasingMode,
     target_frame_rate: FrameRate,
-    v_sync_enabled: bool,
+    v_sync: VSync,
     diagnostics_level: DiagnosticsLevel,
 }
 
@@ -32,7 +30,7 @@ const PROFILE_MATRIX: [ProfileCase; 4] = [
         shadow_quality: ShadowQuality::Medium,
         anti_aliasing_mode: AntiAliasingMode::Taa,
         target_frame_rate: FrameRate::Fps60,
-        v_sync_enabled: true,
+        v_sync: VSync::On,
         diagnostics_level: DiagnosticsLevel::Off,
     },
     ProfileCase {
@@ -43,7 +41,7 @@ const PROFILE_MATRIX: [ProfileCase; 4] = [
         shadow_quality: ShadowQuality::Low,
         anti_aliasing_mode: AntiAliasingMode::Fxaa,
         target_frame_rate: FrameRate::Fps144,
-        v_sync_enabled: false,
+        v_sync: VSync::Off,
         diagnostics_level: DiagnosticsLevel::Off,
     },
     ProfileCase {
@@ -54,7 +52,7 @@ const PROFILE_MATRIX: [ProfileCase; 4] = [
         shadow_quality: ShadowQuality::Ultra,
         anti_aliasing_mode: AntiAliasingMode::Taa,
         target_frame_rate: FrameRate::Fps60,
-        v_sync_enabled: true,
+        v_sync: VSync::On,
         diagnostics_level: DiagnosticsLevel::Off,
     },
     ProfileCase {
@@ -65,7 +63,7 @@ const PROFILE_MATRIX: [ProfileCase; 4] = [
         shadow_quality: ShadowQuality::Off,
         anti_aliasing_mode: AntiAliasingMode::None,
         target_frame_rate: FrameRate::Fps60,
-        v_sync_enabled: false,
+        v_sync: VSync::Off,
         diagnostics_level: DiagnosticsLevel::Full,
     },
 ];
@@ -148,11 +146,7 @@ fn matrix_profile_description_options()
             "{} frame rate",
             case.display_name
         );
-        assert_eq!(
-            options.v_sync_enabled, case.v_sync_enabled,
-            "{} v-sync",
-            case.display_name
-        );
+        assert_eq!(options.v_sync, case.v_sync, "{} v-sync", case.display_name);
         assert_eq!(
             options.rendering_enabled, true,
             "{} rendering",
@@ -195,7 +189,7 @@ fn matrix_profile_configurations()
             case.display_name
         );
         assert_eq!(
-            configuration.v_sync_enabled, case.v_sync_enabled,
+            configuration.v_sync, case.v_sync,
             "{} v-sync",
             case.display_name
         );

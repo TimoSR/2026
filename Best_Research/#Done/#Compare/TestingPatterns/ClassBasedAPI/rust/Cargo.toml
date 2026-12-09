@@ -1,6 +1,11 @@
 [package]
 name = "graphics3d_rust_alternative"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+
+[workspace]
+members = [".", "graphics3d"]
+default-members = [".", "graphics3d"]
 
 [dependencies]
+graphics3d = { path = "graphics3d" }

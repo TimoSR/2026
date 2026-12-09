@@ -1,12 +1,12 @@
 //! `Graphics3D` is the entry point of the graphics API. These tests show the
 //! three ways to get an engine from it, from least to most control.
 
-use crate::graphics::anti_aliasing::AntiAliasing;
-use crate::graphics::graphics3d::Graphics3D;
-use crate::graphics::quality_settings::FrameRate;
-use crate::graphics::render_engine_configuration::RenderEngineConfiguration;
-use crate::graphics::render_profile::RenderProfile;
-use crate::graphics::resolution::Resolution;
+use crate::anti_aliasing::AntiAliasing;
+use crate::graphics3d::Graphics3D;
+use crate::quality_settings::FrameRate;
+use crate::render_engine_configuration::RenderEngineConfiguration;
+use crate::render_profile::RenderProfile;
+use crate::resolution::Resolution;
 
 /// Quickest path: `default()` returns an engine on the Balanced profile,
 /// ready to start.

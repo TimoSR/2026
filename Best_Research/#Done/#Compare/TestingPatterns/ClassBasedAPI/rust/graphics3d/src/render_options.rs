@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::graphics::anti_aliasing::AntiAliasingMode;
-use crate::graphics::quality_settings::{FrameRate, RenderBackend, ShadowQuality};
+use crate::anti_aliasing::AntiAliasingMode;
+use crate::quality_settings::{FrameRate, RenderBackend, ShadowQuality, VSync};
 
 #[derive(Clone, Debug)]
 pub struct RenderOptions
@@ -10,7 +10,7 @@ pub struct RenderOptions
     pub backend: RenderBackend,
     pub width: i32,
     pub height: i32,
-    pub v_sync_enabled: bool,
+    pub v_sync: VSync,
     pub shadow_quality: ShadowQuality,
     pub anti_aliasing_mode: AntiAliasingMode,
     pub msaa_samples: i32,
