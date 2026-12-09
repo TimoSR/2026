@@ -42,6 +42,26 @@ impl Default for RenderEngineConfiguration
 
 impl RenderEngineConfiguration
 {
+    pub fn balanced() -> RenderEngineConfiguration
+    {
+        return profile_configuration(RenderProfile::Balanced);
+    }
+
+    pub fn performance() -> RenderEngineConfiguration
+    {
+        return profile_configuration(RenderProfile::Performance);
+    }
+
+    pub fn cinematic() -> RenderEngineConfiguration
+    {
+        return profile_configuration(RenderProfile::Cinematic);
+    }
+
+    pub fn development() -> RenderEngineConfiguration
+    {
+        return profile_configuration(RenderProfile::Development);
+    }
+
     pub fn from_profile(profile: RenderProfile) -> RenderEngineConfiguration
     {
         return profile_configuration(profile);

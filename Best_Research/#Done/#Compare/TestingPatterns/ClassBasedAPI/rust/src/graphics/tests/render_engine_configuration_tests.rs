@@ -78,6 +78,18 @@ fn from_profile_is_a_starting_point_you_can_adjust() {
     assert_eq!(configuration.target_frame_rate, FrameRate::Fps144);
 }
 
+/// Named preset constructors provide a direct starting point without importing `RenderProfile`.
+#[test]
+fn preset_constructors_create_profile_configurations() {
+    let cinematic = RenderEngineConfiguration::cinematic();
+    let from_profile = RenderEngineConfiguration::from_profile(RenderProfile::Cinematic);
+
+    assert_eq!(cinematic.resolution, from_profile.resolution);
+    assert_eq!(cinematic.shadow_quality, from_profile.shadow_quality);
+    assert_eq!(cinematic.anti_aliasing, from_profile.anti_aliasing);
+    assert_eq!(cinematic.v_sync_enabled, from_profile.v_sync_enabled);
+}
+
 /// `set_metadata` attaches free-form labels. Setting the same key again
 /// replaces the earlier value.
 #[test]

@@ -4,7 +4,6 @@ use graphics3d_rust_alternative::graphics::quality_settings::{
     DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality,
 };
 use graphics3d_rust_alternative::graphics::render_engine_configuration::RenderEngineConfiguration;
-use graphics3d_rust_alternative::graphics::render_profile::RenderProfile;
 use graphics3d_rust_alternative::graphics::resolution::Resolution;
 
 pub fn run() -> Result<(), String> {
@@ -36,7 +35,7 @@ pub fn run() -> Result<(), String> {
     custom_engine_designated.stop();
     custom_engine_designated.dispose();
 
-    let cloned_profile_config = RenderEngineConfiguration::from_profile(RenderProfile::Cinematic);
+    let cloned_profile_config = RenderEngineConfiguration::cinematic();
     let mut cloned_profile_engine = Graphics3D::configure(cloned_profile_config)?;
     cloned_profile_engine.start()?;
     cloned_profile_engine.stop();
