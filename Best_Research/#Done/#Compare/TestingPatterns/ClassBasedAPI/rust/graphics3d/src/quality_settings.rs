@@ -1,5 +1,23 @@
 use std::fmt::{Display, Formatter};
 
+macro_rules! impl_display
+{
+    ($enum_type:ty { $($variant:ident => $label:expr),* $(,)? }) =>
+    {
+        impl Display for $enum_type
+        {
+            fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
+            {
+                let text = match self
+                {
+                    $(<$enum_type>::$variant => $label,)*
+                };
+                return formatter.write_str(text);
+            }
+        }
+    };
+}
+
 /// Graphics API backend used for rendering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderBackend
@@ -45,18 +63,24 @@ pub enum VSync
     On,
 }
 
-impl Display for VSync
+/// Anti-aliasing technique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AntiAliasing
 {
-    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
-    {
-        let display_name = match self
-        {
-            VSync::Off => "Off",
-            VSync::On => "On",
-        };
-
-        return formatter.write_str(display_name);
-    }
+    /// No anti-aliasing.
+    None,
+    /// Fast Approximate Anti-Aliasing (post-process).
+    FXAA,
+    /// Temporal Anti-Aliasing.
+    TAA,
+    /// 2x Multisample Anti-Aliasing.
+    Msaa2,
+    /// 4x Multisample Anti-Aliasing.
+    Msaa4,
+    /// 8x Multisample Anti-Aliasing.
+    Msaa8,
+    /// 16x Multisample Anti-Aliasing.
+    Msaa16,
 }
 
 /// The only frame rate targets the engine supports. Because this is an enum,
@@ -86,54 +110,39 @@ impl FrameRate
     }
 }
 
-impl Display for FrameRate
-{
-    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
-    {
-        let display_name = match self
-        {
-            FrameRate::Fps60 => "60",
-            FrameRate::Fps120 => "120",
-            FrameRate::Fps144 => "144",
-            FrameRate::Uncapped => "Uncapped",
-        };
+impl_display!(RenderBackend {
+    DirectX12 => "DirectX12",
+    Vulkan => "Vulkan",
+    Metal => "Metal",
+    OpenGL => "OpenGL",
+});
 
-        return formatter.write_str(display_name);
-    }
-}
+impl_display!(ShadowQuality {
+    Off => "Off",
+    Low => "Low",
+    Medium => "Medium",
+    High => "High",
+    Ultra => "Ultra",
+});
 
-// Macro suggestion: the Display impls in this crate all map a variant to a fixed
-// string. A declarative macro (or a derive such as `strum::Display`) could
-// generate them from one variant => name table.
-impl Display for RenderBackend
-{
-    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
-    {
-        let display_name = match self
-        {
-            RenderBackend::DirectX12 => "DirectX12",
-            RenderBackend::Vulkan => "Vulkan",
-            RenderBackend::Metal => "Metal",
-            RenderBackend::OpenGL => "OpenGL",
-        };
+impl_display!(VSync {
+    Off => "Off",
+    On => "On",
+});
 
-        return formatter.write_str(display_name);
-    }
-}
+impl_display!(AntiAliasing {
+    None => "None",
+    FXAA => "FXAA",
+    TAA => "TAA",
+    Msaa2 => "MSAA 2x",
+    Msaa4 => "MSAA 4x",
+    Msaa8 => "MSAA 8x",
+    Msaa16 => "MSAA 16x",
+});
 
-impl Display for ShadowQuality
-{
-    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
-    {
-        let display_name = match self
-        {
-            ShadowQuality::Off => "Off",
-            ShadowQuality::Low => "Low",
-            ShadowQuality::Medium => "Medium",
-            ShadowQuality::High => "High",
-            ShadowQuality::Ultra => "Ultra",
-        };
-
-        return formatter.write_str(display_name);
-    }
-}
+impl_display!(FrameRate {
+    Fps60 => "60",
+    Fps120 => "120",
+    Fps144 => "144",
+    Uncapped => "Uncapped",
+});

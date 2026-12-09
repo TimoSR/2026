@@ -21,7 +21,7 @@ enum LifecycleCall
 
 fn engine_from(configuration: RenderEngineConfiguration) -> Result<RenderEngine, String>
 {
-    return RenderEngine::new(configuration);
+    return Ok(RenderEngine::new(configuration)?);
 }
 
 fn apply_calls(engine: &mut IRenderEngine, calls: &[LifecycleCall]) -> Result<(), String>
@@ -74,7 +74,10 @@ fn a_refused_start_is_reported_as_an_error() -> Result<(), String>
     match engine.start()
     {
         Ok(()) => panic!("An engine with rendering disabled must not start."),
-        Err(reason) => assert_eq!(reason, "Rendering is disabled in the configured options."),
+        Err(reason) => assert_eq!(
+            reason.to_string(),
+            "Rendering is disabled in the configured options."
+        ),
     }
 
     return Ok(());
@@ -188,7 +191,7 @@ fn matrix_refused_starts() -> Result<(), String>
         let started_before = engine.is_started();
         let disposed_before = engine.is_disposed();
 
-        let start_result = engine.start();
+        let start_result = engine.start().map_err(|error| error.to_string());
 
         assert_eq!(
             start_result,

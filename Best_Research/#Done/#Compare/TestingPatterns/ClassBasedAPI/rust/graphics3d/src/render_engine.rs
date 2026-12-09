@@ -1,21 +1,10 @@
-use crate::render_engine_configuration::{RenderConfig, build_options};
-use crate::render_options::RenderOptions;
-use crate::render_profile::{RenderProfile, profile_description};
+use crate::engine_error::EngineError;
+use crate::render_engine_configuration::RenderConfig;
 
-/// The contract every render engine honours. Used as an interface: code and
-/// tests that only need the lifecycle depend on `dyn IRenderEngineContract`
-/// instead of the concrete `RenderEngine`.
-///
-/// Contract:
-/// - A new engine is neither started nor disposed.
-/// - `start` fails when the engine is disposed, already started, or rendering
-///   is disabled; a failed `start` leaves the engine unchanged.
-/// - `stop` and `dispose` never fail and are safe to call repeatedly.
-/// - A disposed engine is never started, and can never be started again.
 #[cfg(test)]
 pub trait IRenderEngineContract
 {
-    fn start(&mut self) -> Result<(), String>;
+    fn start(&mut self) -> Result<(), EngineError>;
     fn stop(&mut self);
     fn dispose(&mut self);
     fn is_started(&self) -> bool;
@@ -25,80 +14,73 @@ pub trait IRenderEngineContract
 #[derive(Debug)]
 pub struct RenderEngine
 {
-    options: RenderOptions,
+    config: RenderConfig,
     started: bool,
     disposed: bool,
 }
 
 impl RenderEngine
 {
-    pub fn new(configuration: RenderConfig) -> Result<RenderEngine, String>
+    pub fn new(config: RenderConfig) -> Result<RenderEngine, EngineError>
     {
-        let options = build_options(&configuration)?;
+        config.validate()?;
 
-        return Ok(RenderEngine::from_options(options));
+        return Ok(RenderEngine {
+            config,
+            started: false,
+            disposed: false,
+        });
     }
 
-    pub fn balanced() -> Result<RenderEngine, String>
+    pub fn balanced() -> Result<RenderEngine, EngineError>
     {
         return RenderEngine::new(RenderConfig::balanced());
     }
 
-    pub fn performance() -> Result<RenderEngine, String>
+    pub fn performance() -> Result<RenderEngine, EngineError>
     {
         return RenderEngine::new(RenderConfig::performance());
     }
 
-    pub fn cinematic() -> Result<RenderEngine, String>
+    pub fn cinematic() -> Result<RenderEngine, EngineError>
     {
         return RenderEngine::new(RenderConfig::cinematic());
     }
 
-    pub fn development() -> Result<RenderEngine, String>
+    pub fn development() -> Result<RenderEngine, EngineError>
     {
         return RenderEngine::new(RenderConfig::development());
     }
 
-    pub fn from_options(options: RenderOptions) -> RenderEngine
-    {
-        return RenderEngine {
-            options,
-            started: false,
-            disposed: false,
-        };
-    }
-
-    pub fn start(&mut self) -> Result<(), String>
+    pub fn start(&mut self) -> Result<(), EngineError>
     {
         if self.disposed
         {
-            return Err("The render engine is disposed.".to_string());
+            return Err(EngineError::Disposed);
         }
 
         if self.started
         {
-            return Err("The render engine has already been started.".to_string());
+            return Err(EngineError::AlreadyStarted);
         }
 
-        if !self.options.rendering_enabled
+        if !self.config.rendering_enabled
         {
-            return Err("Rendering is disabled in the configured options.".to_string());
+            return Err(EngineError::RenderingDisabled);
         }
 
         self.started = true;
 
         println!(
-            "Renderer started. Backend={}, Resolution={}x{}, VSync={}, Shadows={}, AA={}, MSAA={}, TargetFPS={}, DebugOverlay={}, GpuValidation={}",
-            self.options.backend,
-            self.options.width,
-            self.options.height,
-            self.options.v_sync,
-            self.options.shadow_quality,
-            self.options.anti_aliasing_mode,
-            self.options.msaa_samples,
-            self.options.target_frame_rate,
-            self.options.debug_overlay_enabled,
-            self.options.gpu_validation_enabled
+            "Renderer started. Backend={}, Resolution={}x{}, VSync={}, Shadows={}, AA={}, TargetFPS={}, Diagnostics={:?}",
+            self.config.render_backend,
+            self.config.resolution.width,
+            self.config.resolution.height,
+            self.config.v_sync,
+            self.config.shadow_quality,
+            self.config.anti_aliasing,
+            self.config.target_frame_rate,
+            self.config.diagnostics_level,
         );
 
         return Ok(());
@@ -141,7 +123,11 @@ impl Default for RenderEngine
 {
     fn default() -> RenderEngine
     {
-        return RenderEngine::from_options(profile_description(RenderProfile::Balanced).options);
+        return RenderEngine {
+            config: RenderConfig::balanced(),
+            started: false,
+            disposed: false,
+        };
     }
 }
 
@@ -153,13 +139,10 @@ impl Drop for RenderEngine
     }
 }
 
-// Macro suggestion: this impl only forwards each contract method to the
-// inherent method of the same name. A declarative macro (or a procedural
-// derive such as the `delegate` crate) could generate the forwarding.
 #[cfg(test)]
 impl IRenderEngineContract for RenderEngine
 {
-    fn start(&mut self) -> Result<(), String>
+    fn start(&mut self) -> Result<(), EngineError>
     {
         return RenderEngine::start(self);
     }

@@ -1,6 +1,6 @@
 use graphics3d;
 
-pub fn run() -> Result<(), String>
+pub fn run() -> Result<(), graphics3d::engine::Error>
 {
     let mut default_engine = graphics3d::engine::default();
     default_engine.start()?;
@@ -14,7 +14,10 @@ pub fn run() -> Result<(), String>
         target_frame_rate: graphics3d::settings::FrameRate::Fps144,
         v_sync: graphics3d::settings::VSync::On,
         diagnostics_level: graphics3d::settings::DiagnosticsLevel::Full,
-        metadata: graphics3d::settings::metadata("environment", "production"),
+        metadata: graphics3d::metadata! {
+            "environment" => "production",
+            "scene" => "hangar",
+        },
         ..graphics3d::engine::Config::default()
     };
 

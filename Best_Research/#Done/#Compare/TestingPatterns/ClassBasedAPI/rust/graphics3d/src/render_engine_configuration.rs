@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::anti_aliasing::{AntiAliasing, AntiAliasingMode};
-use crate::quality_settings::{DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync};
-use crate::render_options::RenderOptions;
-use crate::render_profile::{RenderProfile, profile_configuration};
+use crate::engine_error::EngineError;
+use crate::quality_settings::{
+    AntiAliasing, DiagnosticsLevel, FrameRate, RenderBackend, ShadowQuality, VSync,
+};
 use crate::resolution::Resolution;
 
 pub type RenderConfig = RenderEngineConfiguration;
@@ -28,7 +28,7 @@ pub struct RenderEngineConfiguration
     pub resolution: Resolution,
     /// Shadow map quality level (default: `ShadowQuality::Medium`).
     pub shadow_quality: ShadowQuality,
-    /// Anti-aliasing technique and MSAA sample count (default: `AntiAliasing::NONE`).
+    /// Anti-aliasing technique (default: `AntiAliasing::None`).
     pub anti_aliasing: AntiAliasing,
     /// Target frame rate cap (default: `FrameRate::Fps60`).
     pub target_frame_rate: FrameRate,
@@ -50,7 +50,7 @@ impl Default for RenderEngineConfiguration
             render_backend: RenderBackend::Vulkan,
             resolution: Resolution::FULL_HD,
             shadow_quality: ShadowQuality::Medium,
-            anti_aliasing: AntiAliasing::NONE,
+            anti_aliasing: AntiAliasing::None,
             target_frame_rate: FrameRate::Fps60,
             v_sync: VSync::Off,
             diagnostics_level: DiagnosticsLevel::Off,
@@ -62,29 +62,64 @@ impl Default for RenderEngineConfiguration
 
 impl RenderEngineConfiguration
 {
+    /// General gameplay across typical desktop hardware.
     pub fn balanced() -> RenderEngineConfiguration
     {
-        return profile_configuration(RenderProfile::Balanced);
+        return RenderEngineConfiguration {
+            render_backend: RenderBackend::Vulkan,
+            resolution: Resolution::FULL_HD,
+            shadow_quality: ShadowQuality::Medium,
+            anti_aliasing: AntiAliasing::TAA,
+            target_frame_rate: FrameRate::Fps60,
+            v_sync: VSync::On,
+            diagnostics_level: DiagnosticsLevel::Off,
+            ..RenderEngineConfiguration::default()
+        };
     }
 
+    /// High FPS for competitive gameplay.
     pub fn performance() -> RenderEngineConfiguration
     {
-        return profile_configuration(RenderProfile::Performance);
+        return RenderEngineConfiguration {
+            render_backend: RenderBackend::DirectX12,
+            resolution: Resolution::FULL_HD,
+            shadow_quality: ShadowQuality::Low,
+            anti_aliasing: AntiAliasing::FXAA,
+            target_frame_rate: FrameRate::Fps144,
+            v_sync: VSync::Off,
+            diagnostics_level: DiagnosticsLevel::Off,
+            ..RenderEngineConfiguration::default()
+        };
     }
 
+    /// Visual quality focused scenes and demos.
     pub fn cinematic() -> RenderEngineConfiguration
     {
-        return profile_configuration(RenderProfile::Cinematic);
+        return RenderEngineConfiguration {
+            render_backend: RenderBackend::Vulkan,
+            resolution: Resolution::QHD,
+            shadow_quality: ShadowQuality::Ultra,
+            anti_aliasing: AntiAliasing::TAA,
+            target_frame_rate: FrameRate::Fps60,
+            v_sync: VSync::On,
+            diagnostics_level: DiagnosticsLevel::Off,
+            ..RenderEngineConfiguration::default()
+        };
     }
 
+    /// Debugging and validation while building features.
     pub fn development() -> RenderEngineConfiguration
     {
-        return profile_configuration(RenderProfile::Development);
-    }
-
-    pub fn from_profile(profile: RenderProfile) -> RenderEngineConfiguration
-    {
-        return profile_configuration(profile);
+        return RenderEngineConfiguration {
+            render_backend: RenderBackend::OpenGL,
+            resolution: Resolution::new(1600, 900),
+            shadow_quality: ShadowQuality::Off,
+            anti_aliasing: AntiAliasing::None,
+            target_frame_rate: FrameRate::Fps60,
+            v_sync: VSync::Off,
+            diagnostics_level: DiagnosticsLevel::Full,
+            ..RenderEngineConfiguration::default()
+        };
     }
 
     /// Builds a metadata map with a single key-value pair for use inside a `Config` literal.
@@ -100,69 +135,19 @@ impl RenderEngineConfiguration
     {
         self.metadata.insert(key.to_string(), value.to_string());
     }
-}
 
-pub fn build_options(configuration: &RenderEngineConfiguration) -> Result<RenderOptions, String>
-{
-    validate_resolution(configuration.resolution)?;
-    validate_anti_aliasing(configuration.anti_aliasing)?;
-
-    let (debug_overlay_enabled, gpu_validation_enabled) = match configuration.diagnostics_level
+    pub fn validate(&self) -> Result<(), EngineError>
     {
-        DiagnosticsLevel::Off => (false, false),
-        DiagnosticsLevel::Overlay => (true, false),
-        DiagnosticsLevel::Validation => (false, true),
-        DiagnosticsLevel::Full => (true, true),
-    };
-
-    let options = RenderOptions {
-        rendering_enabled: configuration.rendering_enabled,
-        backend: configuration.render_backend,
-        width: configuration.resolution.width,
-        height: configuration.resolution.height,
-        v_sync: configuration.v_sync,
-        shadow_quality: configuration.shadow_quality,
-        anti_aliasing_mode: configuration.anti_aliasing.mode,
-        msaa_samples: configuration.anti_aliasing.msaa_samples,
-        target_frame_rate: configuration.target_frame_rate,
-        debug_overlay_enabled,
-        gpu_validation_enabled,
-        metadata: configuration.metadata.clone(),
-    };
-
-    return Ok(options);
-}
-
-fn validate_resolution(resolution: Resolution) -> Result<(), String>
-{
-    if resolution.width <= 0
-    {
-        return Err("resolution.width must be greater than zero.".to_string());
-    }
-
-    if resolution.height <= 0
-    {
-        return Err("resolution.height must be greater than zero.".to_string());
-    }
-
-    return Ok(());
-}
-
-fn validate_anti_aliasing(anti_aliasing: AntiAliasing) -> Result<(), String>
-{
-    if anti_aliasing.mode == AntiAliasingMode::Msaa
-    {
-        match anti_aliasing.msaa_samples
+        if self.resolution.width <= 0
         {
-            2 | 4 | 8 | 16 => return Ok(()),
-            _ => return Err("MSAA samples must be one of: 2, 4, 8, or 16.".to_string()),
+            return Err(EngineError::InvalidResolutionWidth);
         }
-    }
 
-    if anti_aliasing.msaa_samples != 1
-    {
-        return Err("MSAA sample count can only be customized when mode is MSAA.".to_string());
-    }
+        if self.resolution.height <= 0
+        {
+            return Err(EngineError::InvalidResolutionHeight);
+        }
 
-    return Ok(());
+        return Ok(());
+    }
 }
