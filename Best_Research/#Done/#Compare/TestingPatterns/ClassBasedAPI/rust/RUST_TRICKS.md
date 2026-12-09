@@ -65,10 +65,12 @@ pub mod settings;
 pub use crate::engine::{Config, Error as EngineError, RenderEngine as Engine};
 ```
 
-### Why `graphics_engine::run()` Works Without `use`
+### Why `graphics_engine::run()` Works Without `use` (and Why It's Zero Cost)
 
 1. **`pub use demo::run;`** re-exports `run` at the root of `graphics_engine`, hiding the internal `demo` module.
-2. **Extern prelude (Rust 2021/2024)**: Every crate listed in `[dependencies]` in `Cargo.toml` (`graphics_engine = { path = "graphics_engine" }`) is automatically in scope at the root of `main.rs`—no `use graphics_engine;` required.
+2. **Extern prelude (Rust 2021/2024)**: Every crate listed in `[dependencies]` in `Cargo.toml` (`graphics_engine = { path = "graphics_engine" }`) is automatically in scope across that crate—no `use graphics_engine;` required.
+3. **Zero cost vs C++ `#include`**: Unlike C++ headers (which are copy-pasted and re-parsed in every `.cpp` translation unit), a Rust dependency is compiled **once** into a library artifact. Having it in scope across every `.rs` file in the crate is just a symbol-table lookup with zero impact on compile time, binary size, or runtime speed.
+4. **Encapsulation boundary**: `Cargo.toml` is the visibility boundary—because only `graphics_engine/Cargo.toml` depends on `graphics3d`, `src/main.rs` cannot see or import `graphics3d` at all.
 
 ### Exporting a Macro Under a Submodule (`settings::metadata!`)
 
