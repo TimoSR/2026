@@ -1,6 +1,5 @@
 //! How a render engine is constructed and how it behaves, described through
-//! its contracts `IRenderEngineConstructionContract` and
-//! `IRenderEngineContract`.
+//! its contract `IRenderEngineContract`.
 //!
 //! Once an engine exists, every test talks to it as `IRenderEngine`, never as
 //! the concrete `RenderEngine`, so these tests document the contract rather
@@ -46,7 +45,7 @@ fn apply_calls(engine: &mut IRenderEngine, calls: &[LifecycleCall]) -> Result<()
     return Ok(());
 }
 
-/// Matrix: every constructor in `IRenderEngineConstructionContract`.
+/// Matrix: `RenderEngine::new` and every `preconfig` constructor.
 /// A newly constructed engine is idle: neither started nor disposed.
 #[test]
 fn matrix_constructors_create_an_idle_engine() -> Result<(), String>

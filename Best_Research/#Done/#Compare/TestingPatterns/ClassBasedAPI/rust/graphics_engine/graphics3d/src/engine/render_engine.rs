@@ -1,23 +1,18 @@
 use crate::engine::{Config, Error};
 
-/// The lifecycle every render engine offers: start, stop, dispose.
+/// The construction and lifecycle contract every render engine offers.
 pub(crate) trait IRenderEngineContract
 {
+    /// Validates `config` and creates an engine.
+    fn new(config: Config) -> Result<Self, Error>
+    where
+        Self: Sized;
+
     fn start(&mut self) -> Result<(), Error>;
     fn stop(&mut self);
     fn dispose(&mut self);
     fn is_started(&self) -> bool;
     fn is_disposed(&self) -> bool;
-}
-
-/// How every render engine is constructed from a `Config`.
-///
-/// `Self` is required here: a trait has no other way to name the type that
-/// implements it.
-pub(crate) trait IRenderEngineConstructionContract: Sized
-{
-    /// Validates `config` and creates an engine.
-    fn new(config: Config) -> Result<Self, Error>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +43,7 @@ impl RenderEngine
 }
 
 #[inherent::inherent]
-impl IRenderEngineConstructionContract for RenderEngine
+impl IRenderEngineContract for RenderEngine
 {
     pub fn new(config: Config) -> Result<RenderEngine, Error>
     {
@@ -56,18 +51,15 @@ impl IRenderEngineConstructionContract for RenderEngine
 
         return Ok(RenderEngine::from_validated_config(config));
     }
-}
 
-#[inherent::inherent]
-impl IRenderEngineContract for RenderEngine
-{
     pub fn start(&mut self) -> Result<(), Error>
     {
         match self.state
         {
             EngineState::Disposed => return Err(Error::Disposed),
             EngineState::Started => return Err(Error::AlreadyStarted),
-            EngineState::Idle => {}
+            EngineState::Idle =>
+            {}
         }
 
         if !self.config.rendering_enabled
