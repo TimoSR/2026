@@ -1,9 +1,10 @@
-mod config;
-mod error;
-mod render_engine;
+pub(crate) mod config;
+pub(crate) mod error;
+pub mod preconfig;
+pub(crate) mod render_engine;
 
-pub use config::Config;
-pub use error::Error;
+pub(crate) use config::Config;
+pub(crate) use error::Error;
 #[cfg(test)]
-pub use render_engine::IRenderEngineContract;
-pub use render_engine::RenderEngine;
+pub(crate) use render_engine::IRenderEngineContract;
+pub(crate) use render_engine::RenderEngine;

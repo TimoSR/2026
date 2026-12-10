@@ -6,7 +6,7 @@ macro_rules! impl_display
     {
         impl Display for $enum_type
         {
-            fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
+            fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result
             {
                 let text = match self
                 {
@@ -98,7 +98,7 @@ pub enum FrameRate
 impl FrameRate
 {
     /// The frame limit in frames per second, or `None` when uncapped.
-    pub fn frames_per_second(self) -> Option<i32>
+    pub const fn frames_per_second(self) -> Option<i32>
     {
         match self
         {
@@ -123,6 +123,13 @@ impl_display!(ShadowQuality {
     Medium => "Medium",
     High => "High",
     Ultra => "Ultra",
+});
+
+impl_display!(DiagnosticsLevel {
+    Off => "Off",
+    Overlay => "Overlay",
+    Validation => "Validation",
+    Full => "Full",
 });
 
 impl_display!(VSync {

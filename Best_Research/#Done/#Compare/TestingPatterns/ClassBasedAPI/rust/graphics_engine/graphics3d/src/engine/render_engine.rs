@@ -1,7 +1,7 @@
 use crate::engine::{Config, Error};
 
-#[cfg(test)]
-pub trait IRenderEngineContract
+/// The lifecycle every render engine offers: start, stop, dispose.
+pub(crate) trait IRenderEngineContract
 {
     fn start(&mut self) -> Result<(), Error>;
     fn stop(&mut self);
@@ -10,62 +10,64 @@ pub trait IRenderEngineContract
     fn is_disposed(&self) -> bool;
 }
 
+/// How every render engine is constructed from a `Config`.
+///
+/// `Self` is required here: a trait has no other way to name the type that
+/// implements it.
+pub(crate) trait IRenderEngineConstructionContract: Sized
+{
+    /// Validates `config` and creates an engine.
+    fn new(config: Config) -> Result<Self, Error>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EngineState
+{
+    Idle,
+    Started,
+    Disposed,
+}
+
 #[derive(Debug)]
 pub struct RenderEngine
 {
     config: Config,
-    started: bool,
-    disposed: bool,
+    state: EngineState,
 }
 
 impl RenderEngine
 {
-    /// Validates `config` and creates a `RenderEngine`.
+    /// Creates an engine from a configuration that is already known to be valid.
+    pub(crate) fn from_validated_config(config: Config) -> RenderEngine
+    {
+        return RenderEngine {
+            config,
+            state: EngineState::Idle,
+        };
+    }
+}
+
+#[inherent::inherent]
+impl IRenderEngineConstructionContract for RenderEngine
+{
     pub fn new(config: Config) -> Result<RenderEngine, Error>
     {
         config.validate()?;
 
-        return Ok(RenderEngine {
-            config,
-            started: false,
-            disposed: false,
-        });
+        return Ok(RenderEngine::from_validated_config(config));
     }
+}
 
-    /// Creates a `RenderEngine` configured with the `Balanced` profile.
-    pub fn balanced() -> Result<RenderEngine, Error>
-    {
-        return RenderEngine::new(Config::balanced());
-    }
-
-    /// Creates a `RenderEngine` configured with the `Performance` profile.
-    pub fn performance() -> Result<RenderEngine, Error>
-    {
-        return RenderEngine::new(Config::performance());
-    }
-
-    /// Creates a `RenderEngine` configured with the `Cinematic` profile.
-    pub fn cinematic() -> Result<RenderEngine, Error>
-    {
-        return RenderEngine::new(Config::cinematic());
-    }
-
-    /// Creates a `RenderEngine` configured with the `Development` profile.
-    pub fn development() -> Result<RenderEngine, Error>
-    {
-        return RenderEngine::new(Config::development());
-    }
-
+#[inherent::inherent]
+impl IRenderEngineContract for RenderEngine
+{
     pub fn start(&mut self) -> Result<(), Error>
     {
-        if self.disposed
+        match self.state
         {
-            return Err(Error::Disposed);
-        }
-
-        if self.started
-        {
-            return Err(Error::AlreadyStarted);
+            EngineState::Disposed => return Err(Error::Disposed),
+            EngineState::Started => return Err(Error::AlreadyStarted),
+            EngineState::Idle => {}
         }
 
         if !self.config.rendering_enabled
@@ -73,10 +75,10 @@ impl RenderEngine
             return Err(Error::RenderingDisabled);
         }
 
-        self.started = true;
+        self.state = EngineState::Started;
 
         println!(
-            "Renderer started. Backend={}, Resolution={}x{}, VSync={}, Shadows={}, AA={}, TargetFPS={}, Diagnostics={:?}",
+            "Renderer started. Backend={}, Resolution={}x{}, VSync={}, Shadows={}, AA={}, TargetFPS={}, Diagnostics={}",
             self.config.render_backend,
             self.config.resolution.width,
             self.config.resolution.height,
@@ -92,34 +94,34 @@ impl RenderEngine
 
     pub fn stop(&mut self)
     {
-        if self.disposed || !self.started
+        if self.state != EngineState::Started
         {
             return;
         }
 
-        self.started = false;
+        self.state = EngineState::Idle;
         println!("Renderer stopped.");
     }
 
     pub fn dispose(&mut self)
     {
-        if self.disposed
+        if self.state == EngineState::Disposed
         {
             return;
         }
 
         self.stop();
-        self.disposed = true;
+        self.state = EngineState::Disposed;
     }
 
     pub fn is_started(&self) -> bool
     {
-        return self.started;
+        return self.state == EngineState::Started;
     }
 
     pub fn is_disposed(&self) -> bool
     {
-        return self.disposed;
+        return self.state == EngineState::Disposed;
     }
 }
 
@@ -127,11 +129,7 @@ impl Default for RenderEngine
 {
     fn default() -> RenderEngine
     {
-        return RenderEngine {
-            config: Config::balanced(),
-            started: false,
-            disposed: false,
-        };
+        return RenderEngine::from_validated_config(Config::balanced());
     }
 }
 
@@ -140,34 +138,5 @@ impl Drop for RenderEngine
     fn drop(&mut self)
     {
         self.dispose();
-    }
-}
-
-#[cfg(test)]
-impl IRenderEngineContract for RenderEngine
-{
-    fn start(&mut self) -> Result<(), Error>
-    {
-        return RenderEngine::start(self);
-    }
-
-    fn stop(&mut self)
-    {
-        RenderEngine::stop(self);
-    }
-
-    fn dispose(&mut self)
-    {
-        RenderEngine::dispose(self);
-    }
-
-    fn is_started(&self) -> bool
-    {
-        return RenderEngine::is_started(self);
-    }
-
-    fn is_disposed(&self) -> bool
-    {
-        return RenderEngine::is_disposed(self);
     }
 }

@@ -128,7 +128,7 @@ impl Config
         self.metadata.insert(key.to_string(), value.to_string());
     }
 
-    pub fn validate(&self) -> Result<(), Error>
+    pub const fn validate(&self) -> Result<(), Error>
     {
         if self.resolution.width <= 0
         {

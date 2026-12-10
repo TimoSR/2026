@@ -7,7 +7,7 @@ macro_rules! metadata
     {{
         let mut map = ::std::collections::BTreeMap::new();
         $(
-            map.insert($key.to_string(), $value.to_string());
+            map.insert(String::from($key), String::from($value));
         )*
         map
     }};

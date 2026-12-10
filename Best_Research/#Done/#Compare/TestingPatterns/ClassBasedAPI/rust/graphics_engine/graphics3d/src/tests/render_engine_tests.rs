@@ -1,11 +1,19 @@
-//! How a render engine behaves, described through its contract
+//! How a render engine is constructed and how it behaves, described through
+//! its contracts `IRenderEngineConstructionContract` and
 //! `IRenderEngineContract`.
 //!
-//! Every test talks to the engine as `IRenderEngine`, never as the concrete
-//! `RenderEngine`, so these tests document the contract rather than one
-//! implementation.
+//! Once an engine exists, every test talks to it as `IRenderEngine`, never as
+//! the concrete `RenderEngine`, so these tests document the contract rather
+//! than one implementation.
+//!
+//! Construction has no such alias: a constructor has no engine to be called
+//! on, so it is always called on the concrete type (`RenderEngine::new`).
 
-use crate::engine::{Config as RenderEngineConfiguration, IRenderEngineContract, RenderEngine};
+use crate::engine::{
+    Config as RenderEngineConfiguration, Error as EngineError, IRenderEngineContract, RenderEngine,
+    preconfig,
+};
+use crate::settings::Resolution;
 
 type IRenderEngine = dyn IRenderEngineContract;
 
@@ -36,6 +44,83 @@ fn apply_calls(engine: &mut IRenderEngine, calls: &[LifecycleCall]) -> Result<()
     }
 
     return Ok(());
+}
+
+/// Matrix: every constructor in `IRenderEngineConstructionContract`.
+/// A newly constructed engine is idle: neither started nor disposed.
+#[test]
+fn matrix_constructors_create_an_idle_engine() -> Result<(), String>
+{
+    struct ConstructionCase
+    {
+        scenario: &'static str,
+        construct: fn() -> Result<RenderEngine, EngineError>,
+    }
+
+    fn new_with_the_default_configuration() -> Result<RenderEngine, EngineError>
+    {
+        return RenderEngine::new(RenderEngineConfiguration::default());
+    }
+
+    #[rustfmt::skip]
+    let matrix = [
+        ConstructionCase { scenario: "new with the default configuration", construct: new_with_the_default_configuration },
+        ConstructionCase { scenario: "balanced profile",                   construct: || Ok(preconfig::balanced()) },
+        ConstructionCase { scenario: "performance profile",                construct: || Ok(preconfig::performance()) },
+        ConstructionCase { scenario: "cinematic profile",                  construct: || Ok(preconfig::cinematic()) },
+        ConstructionCase { scenario: "development profile",                construct: || Ok(preconfig::development()) },
+    ];
+
+    for case in matrix
+    {
+        let render_engine = (case.construct)()?;
+        let engine: &IRenderEngine = &render_engine;
+
+        assert_eq!(engine.is_started(), false, "is_started: {}", case.scenario);
+        assert_eq!(
+            engine.is_disposed(),
+            false,
+            "is_disposed: {}",
+            case.scenario
+        );
+    }
+
+    return Ok(());
+}
+
+/// Matrix: every configuration `new` refuses, and the reason given.
+/// `new` validates before it constructs, so a refusal creates no engine.
+#[test]
+fn matrix_refused_constructions()
+{
+    struct RefusedConstructionCase
+    {
+        scenario: &'static str,
+        resolution: Resolution,
+        expected_error: EngineError,
+    }
+
+    #[rustfmt::skip]
+    let matrix = [
+        RefusedConstructionCase { scenario: "zero width",      resolution: Resolution::new(0, 1080),  expected_error: EngineError::InvalidResolutionWidth },
+        RefusedConstructionCase { scenario: "negative width",  resolution: Resolution::new(-1, 1080), expected_error: EngineError::InvalidResolutionWidth },
+        RefusedConstructionCase { scenario: "zero height",     resolution: Resolution::new(1920, 0),  expected_error: EngineError::InvalidResolutionHeight },
+        RefusedConstructionCase { scenario: "negative height", resolution: Resolution::new(1920, -1), expected_error: EngineError::InvalidResolutionHeight },
+    ];
+
+    for case in matrix
+    {
+        let configuration = RenderEngineConfiguration {
+            resolution: case.resolution,
+            ..RenderEngineConfiguration::default()
+        };
+
+        match RenderEngine::new(configuration)
+        {
+            Ok(_engine) => panic!("An engine must not be constructed: {}", case.scenario),
+            Err(reason) => assert_eq!(reason, case.expected_error, "{}", case.scenario),
+        }
+    }
 }
 
 /// The intended lifecycle: start the engine, stop it when rendering should

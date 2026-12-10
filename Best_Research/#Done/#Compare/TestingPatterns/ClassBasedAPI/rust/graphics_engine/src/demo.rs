@@ -26,7 +26,7 @@ pub fn run() -> Result<(), graphics3d::EngineError>
     custom_engine.start()?;
     custom_engine.stop();
 
-    let mut cinematic_engine = graphics3d::Engine::cinematic()?;
+    let mut cinematic_engine = graphics3d::engine::preconfig::cinematic();
     cinematic_engine.start()?;
     cinematic_engine.stop();
 

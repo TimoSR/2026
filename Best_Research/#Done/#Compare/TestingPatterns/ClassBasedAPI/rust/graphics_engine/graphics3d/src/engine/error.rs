@@ -1,7 +1,7 @@
 use std::fmt::{Display, Formatter};
 
 /// Errors returned when configuring or starting a `RenderEngine`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error
 {
     /// `resolution.width` was zero or negative.
@@ -18,7 +18,7 @@ pub enum Error
 
 impl Display for Error
 {
-    fn fmt<'output_buffer>(&self, formatter: &mut Formatter<'output_buffer>) -> std::fmt::Result
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result
     {
         let message = match self
         {
