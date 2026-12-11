@@ -3,7 +3,16 @@ name = "testConfigProject"
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
+[workspace]
+members = [".", "email", "http_server", "overview"]
+default-members = [".", "email", "http_server", "overview"]
+
+[workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 # preserve_order keeps the overview files in the same order as the _config.rs files.
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[dependencies]
+config_overview = { path = "overview" }
+email = { path = "email" }
+http_server = { path = "http_server" }

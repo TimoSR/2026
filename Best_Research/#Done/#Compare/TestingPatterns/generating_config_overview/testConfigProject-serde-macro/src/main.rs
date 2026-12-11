@@ -1,13 +1,11 @@
-mod config_overview;
-mod email;
-mod http_server;
+fn main()
+{
+    config_overview::generate();
 
-fn main() {
-    match config_overview::write_overview_folder() {
-        Ok(()) => println!("config overview written to {}/", config_overview::OVERVIEW_FOLDER_PATH),
-        Err(error) => eprintln!("could not write config overview: {error}"),
-    }
+    let mut server = http_server::Server::new(http_server::CONFIG);
+    server.start();
+    server.stop();
 
-    http_server::start();
-    email::send_welcome_email("someone@example.com");
+    let email_service = email::Service::new(email::CONFIG);
+    email_service.send_welcome_email("someone@example.com");
 }
