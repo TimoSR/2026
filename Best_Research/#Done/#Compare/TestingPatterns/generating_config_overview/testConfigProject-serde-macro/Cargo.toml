@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "email", "http_server", "overview"]
-default-members = [".", "email", "http_server", "overview"]
+members = [".", "config_overview", "email", "http_server"]
+default-members = [".", "config_overview", "email", "http_server"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -13,6 +13,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [dependencies]
-config_overview = { path = "overview" }
+config_overview = { path = "config_overview" }
 email = { path = "email" }
 http_server = { path = "http_server" }

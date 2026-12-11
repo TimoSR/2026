@@ -1,11 +1,11 @@
-// Writes the config_overview folder at startup: one small readonly .json file per
+// Writes the config folder at startup: one small readonly .json file per
 // registered module crate, each a snapshot of that crate's _config.rs.
 // The files are output only. Nothing reads them back, so editing them changes nothing.
 // To change a setting, edit the crate's _config.rs and rebuild.
 
 use crate::registry::{RegisteredConfig, registered};
 
-pub const OVERVIEW_FOLDER_PATH: &str = "config_overview";
+pub const OVERVIEW_FOLDER_PATH: &str = "config";
 
 /// Generates overview JSON files for every registered config and logs the result.
 pub fn generate()

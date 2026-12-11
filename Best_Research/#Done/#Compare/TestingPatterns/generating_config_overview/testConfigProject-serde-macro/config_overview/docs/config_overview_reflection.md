@@ -38,7 +38,7 @@ With self-registration, the dependency direction is inverted:
             │             │
             ▼             ▼
           ┌─────────────────┐
-          │ config_overview │  (overview/)
+          │ config_overview │  (config_overview/)
           └─────────────────┘
 ```
 
@@ -46,19 +46,27 @@ With self-registration, the dependency direction is inverted:
 - Each module crate depends on `config_overview` and registers its own `CONFIG` inside `<crate>/src/_config.rs`.
 - `src/main.rs` calls `config_overview::generate()` once at startup.
 
-*(Note: The `config_overview` crate lives in the `overview/` directory so it does not collide with the generated, gitignored `config_overview/` output directory.)*
+*(Generated JSON snapshots are written to the gitignored `config/` directory so runtime output stays separate from the `config_overview/` crate directory.)*
 
 ---
 
 ## 2. How It Works End-to-End
 
-### Step 1: Registration Macro (`overview/src/registry.rs`)
+### Step 1: Definition & Registration Macros (`config_overview/src/define.rs`, `config_overview/src/registry.rs`)
 
-Each module crate puts one line in its `_config.rs`:
+Each module crate defines its config in `_config.rs` with a single `config_overview::define!` block:
 
 ```rust
-config_overview::register!(CONFIG);
+config_overview::define! {
+    bind_address: str = "127.0.0.1",
+    port: u16 = 8080,
+    request_timeout_seconds: u64 = 30,
+    enable_request_logging: bool = true,
+    enable_compression: bool = false,
+}
 ```
+
+`config_overview::define!` expands into `pub struct Config`, `pub const CONFIG`, `Default`, `serde::Serialize`, and automatically invokes `config_overview::register!(CONFIG);` at the end. It also hides `&'static` / `&[...]` ceremony (`str` → `&'static str`, `[str] = [...]` → `&'static [&'static str] = &[...]`, `[Item] = [...]` → `&'static [Item] = &[...]`) and supports arbitrarily nested custom sections (`section_name { ... }`) using any names you choose—each nested section generates a matching submodule (`section_name::Config` and `section_name::CONFIG`) so you can write `config.retry.max_attempts` or `config.flags.enable_sending` without any forced naming convention. (If a crate ever needs a hand-written layout without `define!`, it can still define its own structs and call `config_overview::register!(CONFIG);` directly.)
 
 At compile time, `config_overview::register!` expands inside the caller's module to an anonymous `const _: ()` block containing:
 
@@ -85,50 +93,53 @@ Before Rust enters `fn main()`, the OS loader / C runtime automatically invokes 
 
 `REGISTRY` is a global `static Mutex<Vec<RegisteredConfig>>` initialized with `Mutex::new(Vec::new())` (const-initialized, no lazy initialization crate needed). `submit()` also checks `module_path` to avoid duplicate entries.
 
-### Step 3: Discovery and JSON Generation (`overview/src/writer.rs`)
+### Step 3: Discovery and JSON Generation (`config_overview/src/writer.rs`)
 
 When `main()` calls `config_overview::generate()`:
 
 1. `generate()` delegates to `try_generate()` → `generate_in_folder(OVERVIEW_FOLDER_PATH)` and logs the outcome (graceful failure—it prints to `stderr` on I/O errors instead of panicking).
-2. `generate_in_folder` creates `config_overview/` if needed and deletes any existing `.json` files inside it so removed or renamed crates do not leave stale files behind.
+2. `generate_in_folder` creates `config/` if needed and deletes any existing `.json` files inside it so removed or renamed crates do not leave stale files behind.
 3. It calls `config_overview::registered()` to fetch every `RegisteredConfig` collected before `main()`.
 4. Entries are sorted by `module_name()` so processing order is deterministic regardless of OS initializer order.
 5. For each entry, `write_module_file`:
    - Calls `(entry.serialize)()` to convert that crate's `CONFIG` into a `serde_json::Value` (preserving struct field order via `serde_json`'s `preserve_order` feature).
-   - Wraps it in `ModuleOverview { _note, #[serde(flatten)] config }`, placing `_note` at the top followed by `values` and `flags`.
-   - Writes formatted JSON to `config_overview/<module_name>.json`.
+   - Wraps it in `ModuleOverview { _note, #[serde(flatten)] config }`, placing `_note` at the top followed by the config's fields.
+   - Writes formatted JSON to `config/<module_name>.json`.
 
 ---
 
-## 3. Public API Surface (`overview/src/lib.rs`)
+## 3. Public API Surface (`config_overview/src/lib.rs`)
 
 | Item | Purpose |
 | :--- | :--- |
-| `config_overview::register!(CONFIG)` | Registers a module's `CONFIG` constant for automatic discovery before `main()`. |
-| `config_overview::generate()` | Simple default: generates all overview JSON files in `config_overview/` and prints success or error. |
+| `config_overview::define! { ... }` | Defines `Config`, `CONFIG`, `Default`, `serde::Serialize`, and automatically registers `CONFIG`. |
+| `config_overview::register!(CONFIG)` | Lower-level escape hatch: registers a hand-written `CONFIG` constant for automatic discovery before `main()`. |
+| `config_overview::generate()` | Simple default: generates all overview JSON files in `config/` and prints success or error. |
 | `config_overview::try_generate()` | Escape hatch returning `std::io::Result<usize>` (number of modules written) for callers that want explicit error handling. |
 | `config_overview::generate_in_folder(path)` | Escape hatch writing overview JSON files to a custom directory (useful in tests or tools). |
 | `config_overview::registered()` | Returns a `Vec<RegisteredConfig>` snapshot of all discovered configs. |
-| `config_overview::OVERVIEW_FOLDER_PATH` | Default output folder (`"config_overview"`). |
+| `config_overview::OVERVIEW_FOLDER_PATH` | Default output folder (`"config"`). |
 
 ---
 
 ## 4. Adding a New Module Crate
 
-1. Add `config_overview = { path = "../overview" }` and `serde = { workspace = true }` to the new crate's `Cargo.toml`.
-2. In `<new_crate>/src/_config.rs`, define `CONFIG` (with `#[derive(serde::Serialize)]`) and add:
+1. Add `config_overview = { path = "../config_overview" }` and `serde = { workspace = true }` to the new crate's `Cargo.toml`.
+2. In `<new_crate>/src/_config.rs`, declare your config with `config_overview::define!`:
    ```rust
-   config_overview::register!(CONFIG);
+   config_overview::define! {
+       // field: Type = default_value,
+   }
    ```
 3. Use the new crate from `src/main.rs` (for example constructing its service with `<new_crate>::CONFIG`).
 
-No edits to `overview/` or `config_overview::generate()` are needed.
+No edits to `config_overview/` or `config_overview::generate()` are needed.
 
 ---
 
 ## 5. Caveats & Design Notes
 
-- **The crate must be linked into the binary.** Pre-`main` initializers only run for crates the linker includes in the executable. If a crate is declared in `Cargo.toml` but never referenced anywhere in the program, the linker may omit it entirely and its config will not appear in `config_overview/`.
+- **The crate must be linked into the binary.** Pre-`main` initializers only run for crates the linker includes in the executable. If a crate is declared in `Cargo.toml` but never referenced anywhere in the program, the linker may omit it entirely and its config will not appear in `config/`.
 - **Initializer order is unspecified across crates.** Never assume one crate's registration runs before another's; `generate_in_folder` sorts entries by `module_name()` before writing.
-- **Rust 2024 `#[unsafe(link_section = ...)]`.** Placing a static in a custom linker section is marked `unsafe` in Rust 2024 because an invalid section name or signature is undefined behavior. That `unsafe` is isolated inside `overview/src/registry.rs`, keeping all module crates 100% safe Rust.
+- **Rust 2024 `#[unsafe(link_section = ...)]`.** Placing a static in a custom linker section is marked `unsafe` in Rust 2024 because an invalid section name or signature is undefined behavior. That `unsafe` is isolated inside `config_overview/src/registry.rs`, keeping all module crates 100% safe Rust.
 - **Comparison with ecosystem crates & proc macros.** This pattern uses the same underlying linker mechanism as crates like [`inventory`](https://docs.rs/inventory) and [`ctor`](https://docs.rs/ctor). As a further simplification, a procedural attribute macro (such as `#[config_overview::config]`) could be placed directly on `pub const CONFIG` so you would not even need the separate `config_overview::register!(CONFIG);` line.

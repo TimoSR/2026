@@ -1,4 +1,4 @@
-use crate::{CONFIG, Config, Server, Values};
+use crate::{CONFIG, Config, Server};
 
 #[test]
 fn starts_and_stops_with_default_config()
@@ -17,16 +17,13 @@ fn starts_and_stops_with_default_config()
 fn supports_custom_config()
 {
     let custom_config = Config {
-        values: Values {
-            port: 9090,
-            ..CONFIG.values
-        },
+        port: 9090,
         ..CONFIG
     };
 
     let server = Server::new(custom_config);
-    assert_eq!(server.config().values.port, 9090);
-    assert_eq!(server.config().values.bind_address, CONFIG.values.bind_address);
+    assert_eq!(server.config().port, 9090);
+    assert_eq!(server.config().bind_address, CONFIG.bind_address);
 }
 
 #[test]

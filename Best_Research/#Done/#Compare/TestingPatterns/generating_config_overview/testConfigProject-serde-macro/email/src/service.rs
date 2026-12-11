@@ -28,13 +28,13 @@ impl EmailService
 
         println!(
             "email: sending welcome email from {} to {} (up to {} retries, {}s apart)",
-            self.config.values.sender_address,
+            self.config.sender_address,
             recipient_address,
-            self.config.values.max_retries,
-            self.config.values.retry_delay_seconds,
+            self.config.retry.max_attempts,
+            self.config.retry.delay_seconds,
         );
 
-        for server in self.config.values.smtp_servers
+        for server in self.config.smtp_servers
         {
             let security = match server.security
             {

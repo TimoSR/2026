@@ -2,7 +2,7 @@
 pub mod _config;
 mod service;
 
-pub use _config::{CONFIG, Config, Flags, SmtpLogin, SmtpSecurity, SmtpServer, Values};
+pub use _config::{CONFIG, Config, SmtpLogin, SmtpSecurity, SmtpServer};
 pub use service::EmailService as Service;
 
 #[cfg(test)]

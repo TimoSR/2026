@@ -10,24 +10,27 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 ├── rustfmt.toml                # Allman brace formatting (`cargo +nightly fmt --all`)
 ├── src/
 │   └── main.rs                 # Writes config overview, constructs objects with `<crate>::CONFIG`, runs them
-├── overview/
+├── config_overview/
 │   ├── Cargo.toml
+│   ├── docs/
+│   │   └── config_overview_reflection.md
 │   └── src/
 │       ├── lib.rs              # Pure table of contents + re-exports
+│       ├── define.rs           # `config_overview::define!` declarative macro
 │       ├── registry.rs         # Pre-main reflection-style registry + `config_overview::register!` macro
-│       └── writer.rs           # Discovers all registered configs and writes `config_overview/*.json`
+│       └── writer.rs           # Discovers all registered configs and writes `config/*.json`
 ├── http_server/
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `Config`, ...)
-│       ├── _config.rs          # Single `CONFIG` constant + `Config`, `Values`, `Flags` structs
+│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `Config`)
+│       ├── _config.rs          # `config_overview::define!` block for `CONFIG` and `Config`
 │       ├── server.rs           # `HttpServer` implementation
 │       └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 └── email/
     ├── Cargo.toml
     └── src/
-        ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `Config`, ...)
-        ├── _config.rs          # Single `CONFIG` constant + `Config`, `Values`, `Flags`, SMTP types
+        ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `Config`, SMTP types)
+        ├── _config.rs          # `config_overview::define!` block + SMTP types
         ├── service.rs          # `EmailService` implementation
         └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 ```
@@ -36,33 +39,33 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 
 ### Every module crate has a `_config.rs`
 
-Everything a crate can be tuned with lives in `<module>/src/_config.rs`. It holds a single `CONFIG` constant with two grouped sections:
-
-- `values`: the module's settings (addresses, ports, timeouts, lists, ...)
-- `flags`: the module's on/off switches
-
-It is an instance of a plain `Config` struct declared in the same file:
+Everything a crate can be tuned with lives in `<module>/src/_config.rs`. It uses `config_overview::define!` to declare its settings directly—generating `Config`, `CONFIG`, `Default`, `serde::Serialize`, and automatic pre-`main` registration in a single block:
 
 ```rust
-pub const CONFIG: Config = Config {
-    values: Values {
-        bind_address: "127.0.0.1",
-        port: 8080,
-        request_timeout_seconds: 30,
-    },
-    flags: Flags {
-        enable_request_logging: true,
-        enable_compression: false,
-    },
-};
+config_overview::define! {
+    bind_address: str = "127.0.0.1",
+    port: u16 = 8080,
+    request_timeout_seconds: u64 = 30,
+    enable_request_logging: bool = true,
+    enable_compression: bool = false,
+}
+```
 
-config_overview::register!(CONFIG);
+Fields can be flat (`self.config.port`) or nested arbitrarily deep under whatever section names make sense for that module (`self.config.retry.max_attempts`, `self.config.flags.enable_sending`)—nothing forces `values` or `flags`. `str` and `[Item] = [...]` hide Rust's `&'static` and `&[...]` ceremony automatically:
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Config
-{
-    pub values: Values,
-    pub flags: Flags,
+```rust
+config_overview::define! {
+    sender_address: str = "noreply@example.com",
+    retry {
+        max_attempts: u32 = 3,
+        delay_seconds: u64 = 10,
+    },
+    flags {
+        enable_sending: bool = false,
+    },
+    smtp_servers: [SmtpServer] = [
+        // ...
+    ],
 }
 ```
 
@@ -86,52 +89,48 @@ Custom overrides (for tests or alternate setups) work with struct update syntax:
 
 ```rust
 let custom_config = http_server::Config {
-    values: http_server::Values {
-        port: 9090,
-        ..http_server::CONFIG.values
-    },
+    port: 9090,
     ..http_server::CONFIG
 };
 let server = http_server::Server::new(custom_config);
 ```
 
-Each setting is named twice, once as a struct field and once with its value. The compiler rejects the build if the two do not match, so one cannot be forgotten.
+Each setting is declared once with its type and default value, and the generated structs remain ordinary plain Rust structs with full compiler checking.
 
 ### The overview folder
 
-At startup the program writes `config_overview/`, with one small `.json` file per module crate:
+At startup the program writes `config/`, with one small `.json` file per module crate:
 
 ```text
-config_overview/
+config/
   http_server.json
   email.json
 ```
 
-Each file contains that crate's `values` and `flags`. The files are output only: nothing reads them back, so editing them changes nothing. To change a setting, edit `<module>/src/_config.rs` and rebuild.
+Each file contains that crate's config fields. The files are output only: nothing reads them back, so editing them changes nothing. To change a setting, edit `<module>/src/_config.rs` and rebuild.
 
 The folder is regenerated on every run and is not committed. The `.json` files from the previous run are deleted first, so a removed or renamed module does not leave a stale file behind.
 
-The overview is written by `write_module_file` in `overview/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
+The overview is written by `write_module_file` in `config_overview/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
 
-For a deep dive into how `config_overview::register!` and `config_overview::generate()` discover configs automatically before `main()`, see [docs/config_overview_reflection.md](docs/config_overview_reflection.md).
+For a deep dive into how `config_overview::register!` and `config_overview::generate()` discover configs automatically before `main()`, see [config_overview/docs/config_overview_reflection.md](config_overview/docs/config_overview_reflection.md).
 
 ### More complex values
 
 A value can be any type that derives `serde::Serialize`: structs, enums, `Option`, and lists or nestings of them. `email/src/_config.rs` has an example, a list of SMTP servers.
 
-Because the config is `const`, fields must be types such as `&'static str` and `&'static [T]`, not `String` or `Vec`.
+Because the config is `const`, `config_overview::define!` lets you write `str` (expanded to `&'static str`), `[str] = [...]` (expanded to `&'static [&'static str] = &[...]`), and `[Item] = [...]` (expanded to `&'static [Item] = &[...]`). Inside custom helper structs outside `define!`, use `&'static str` and `&'static [Item]` rather than `String` or `Vec`.
 
 ### Adding a module crate
 
-1. Create `<module>/Cargo.toml` depending on `config_overview = { path = "../overview" }` and `serde = { workspace = true }`, and add `<module>` to `[workspace]` (`members` and `default-members`) and `[dependencies]` in the root `Cargo.toml`.
-2. Create `<module>/src/_config.rs` with `Config`, `Values`, `Flags`, `CONFIG`, and `config_overview::register!(CONFIG);`—plus your implementation file and a thin `<module>/src/lib.rs` re-exporting them.
+1. Create `<module>/Cargo.toml` depending on `config_overview = { path = "../config_overview" }` and `serde = { workspace = true }`, and add `<module>` to `[workspace]` (`members` and `default-members`) and `[dependencies]` in the root `Cargo.toml`.
+2. Create `<module>/src/_config.rs` using `config_overview::define! { ... }`—plus your implementation file and a thin `<module>/src/lib.rs` re-exporting `CONFIG`, `Config`, and your main type.
 3. Construct the module's object in `src/main.rs` with `<module>::CONFIG`. `config_overview::generate()` discovers it automatically.
 
 ### Things to know
 
 - **No secrets in `_config.rs`.** Everything in it is written to the overview folder in plain text. Store the name of an environment variable instead, as the email example does.
-- **Flags are `bool` by convention.** Nothing enforces it.
-- **No shared config abstraction.** There is no trait or macro of our own; each module's config is its own plain structs.
+- **Plain structs underneath.** `config_overview::define!` expands into a plain `Config` struct and invokes `config_overview::register!(CONFIG)`. For custom layouts, you can still define your own struct(s) and call `config_overview::register!(CONFIG)` directly.
 
 ## Running & testing
 
@@ -140,4 +139,4 @@ cargo run
 cargo test
 ```
 
-Then look in `config_overview/`.
+Then look in `config/`.

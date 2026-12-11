@@ -2,7 +2,7 @@
 pub mod _config;
 mod server;
 
-pub use _config::{CONFIG, Config, Flags, Values};
+pub use _config::{CONFIG, Config};
 pub use server::HttpServer as Server;
 
 #[cfg(test)]

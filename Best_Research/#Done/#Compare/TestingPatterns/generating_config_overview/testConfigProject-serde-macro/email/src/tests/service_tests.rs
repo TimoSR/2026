@@ -1,4 +1,4 @@
-use crate::{CONFIG, Config, Flags, Service};
+use crate::{CONFIG, Config, Service, _config};
 
 #[test]
 fn skips_sending_when_disabled_in_default_config()
@@ -11,7 +11,7 @@ fn skips_sending_when_disabled_in_default_config()
 fn sends_when_enabled_in_custom_config()
 {
     let custom_config = Config {
-        flags: Flags {
+        flags: _config::flags::Config {
             enable_sending: true,
         },
         ..CONFIG
@@ -19,7 +19,7 @@ fn sends_when_enabled_in_custom_config()
 
     let service = Service::new(custom_config);
     assert!(service.send_welcome_email("someone@example.com"));
-    assert_eq!(service.config().values.sender_address, CONFIG.values.sender_address);
+    assert_eq!(service.config().sender_address, CONFIG.sender_address);
 }
 
 #[test]
