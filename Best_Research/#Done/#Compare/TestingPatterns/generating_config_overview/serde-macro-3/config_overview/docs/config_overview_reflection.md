@@ -79,19 +79,19 @@ The linker gathers every `#[distributed_slice(REGISTRY)]` entry across all linke
 - No pre-`main` heap allocation.
 - No custom `unsafe` linker-section code in this repository.
 
-### Step 3: Validated, Atomic JSON Generation (`config_overview/src/writer.rs`)
+### Step 3: Validated, Atomic JSON Generation (`config_overview/src/writer.rs`, `config_overview/src/filesystem.rs`)
 
 When `main()` calls `config_overview::generate()`:
 
-1. **Validate uniqueness in memory:** Entries are sorted deterministically by `(crate_name, source_file, module_path)`. Exactly one config per crate is enforced—if two registrations belong to the same crate, generation aborts with `OverviewError::DuplicateCrateConfig` naming both conflicting source files and module paths before touching disk.
-2. **Serialize everything in memory:** Every entry is serialized via `(entry.serialize)()` and formatted as pretty JSON wrapped with:
+1. **Validate uniqueness in memory:** Entries are sorted deterministically by normalized lowercase crate name (while preserving each crate's original capitalization for filenames and error messages). Exactly one config per crate is enforced—including case-insensitive collisions (such as `Email` vs. `email`) so behavior is consistent across macOS, Windows, and Linux. Any collision aborts with `OverviewError::DuplicateCrateConfig` naming both conflicting source files and module paths before touching disk.
+2. **Serialize everything in memory:** Every entry is serialized via `(entry.serialize)()`, explicitly verified to be a JSON object (rejecting scalars, arrays, and `null`), checked against reserved `_generated_by` / `_note` keys, and formatted as pretty JSON wrapped with:
    - `"_generated_by": "config_overview"` (dedicated generated-file marker)
    - `"_note": "Compiled default config from <source_file>. Runtime overrides are not shown; editing this file has no effect."`
    - `#[serde(flatten)] config` (preserving struct field order via `serde_json`'s `preserve_order` feature).
-   If any serialization fails (or a config defines a reserved `_generated_by` / `_note` field), generation aborts with `OverviewError::SerializeFailed` before touching the filesystem.
-3. **Check for unrelated file conflicts:** Before writing or deleting anything, every target `<folder>/<crate>.json` is inspected. If a path already exists and is not a regular file carrying `"_generated_by": "config_overview"`, generation aborts with `OverviewError::UnrelatedFileConflict` and preserves the existing file.
-4. **Atomic replacement via temporary files:** Each file is written to a unique temporary file in the same directory (`.<crate>.json.tmp.<pid>.<seq>`), synced to disk, and atomically renamed into place.
-5. **Marker-verified stale cleanup:** Any remaining `.json` file in the folder that was not written in this run is deleted **only** if it is a regular file containing `"_generated_by": "config_overview"`. Unrelated `.json` files, invalid JSON files, non-JSON files, directories, and symlinks are preserved.
+   If any serialization or root-shape check fails, generation aborts with `OverviewError::SerializeFailed` before touching the filesystem.
+3. **Check for unrelated file conflicts (`filesystem.rs`):** Before writing or deleting anything, every target `<folder>/<crate>.json` is inspected. If a path already exists and is not a regular file carrying `"_generated_by": "config_overview"`, generation aborts with `OverviewError::UnrelatedFileConflict` and preserves the existing file.
+4. **Atomic replacement via temporary files (`filesystem.rs`):** Each file is written to a unique temporary file in the same directory (`.<crate>.json.tmp.<pid>.<seq>`), synced to disk, and atomically renamed into place.
+5. **Marker-verified stale cleanup (`filesystem.rs`):** Any remaining `.json` file in the folder that was not written in this run (matched case-insensitively) is deleted **only** if it is a regular file containing `"_generated_by": "config_overview"`. Unrelated `.json` files, invalid JSON files, non-JSON files, directories, and symlinks are preserved.
 
 `generate()` delegates to `try_generate()` → `generate_in_folder(OVERVIEW_FOLDER_PATH)` → `generate_entries_in_folder(folder_path, registered())` and logs success or error gracefully instead of panicking.
 
@@ -133,4 +133,4 @@ No edits to `config_overview/` or `config_overview::generate()` are needed.
 - **Overview shows compiled defaults.** If a caller constructs a service with a runtime override (e.g. `http_server::Config { port: 9090, ..http_server::CONFIG }`), `config/http_server.json` still records the compiled default (`8080`). The generated `_note` states this explicitly.
 - **The crate must be linked into the binary.** Distributed-slice entries only appear for crates the linker includes in the executable. If a crate is declared in `Cargo.toml` but never referenced anywhere in the program, the linker may omit it entirely and its config will not appear in `config/`.
 - **Slice order is unspecified across crates.** Never assume one crate's entry appears before another's in `REGISTRY`; `generate_entries_in_folder` sorts entries deterministically before validating and writing.
-- **One config per crate.** Multiple `#[config_overview::register]` annotations within the same crate produce an explicit `OverviewError::DuplicateCrateConfig` naming both conflicting source paths instead of silently overwriting `<crate>.json`.
+- **One config per crate (case-insensitive).** Multiple `#[config_overview::register]` annotations within the same crate—or across two crates whose names differ only by ASCII case—produce an explicit `OverviewError::DuplicateCrateConfig` naming both conflicting source paths instead of silently overwriting `<crate>.json`.

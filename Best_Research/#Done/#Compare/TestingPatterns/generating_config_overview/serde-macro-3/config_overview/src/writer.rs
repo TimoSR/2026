@@ -1,24 +1,37 @@
-// Writes the config folder at startup: one small readonly .json file per
-// registered module crate, each a snapshot of that crate's compiled defaults in _config.rs.
+// Orchestrates validation, serialization, and overview generation:
+// one small readonly .json file per registered module crate, each a snapshot of
+// that crate's compiled defaults in _config.rs.
 // The files are output only. Nothing reads them back, so editing them changes nothing.
 // To change a setting, edit the crate's _config.rs and rebuild.
 
 use std::collections::HashSet;
-use std::fs::OpenOptions;
-use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::ser::Error as _;
 
 use crate::error::OverviewError;
+use crate::filesystem;
 use crate::registry::{RegisteredConfig, registered};
 
 pub const OVERVIEW_FOLDER_PATH: &str = "config";
 pub const GENERATED_MARKER_KEY: &str = "_generated_by";
 pub const GENERATED_MARKER_VALUE: &str = "config_overview";
 
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+pub(crate) struct PlannedOverviewFile
+{
+    pub(crate) file_name: String,
+    pub(crate) target_path: PathBuf,
+    pub(crate) contents: String,
+}
+
+#[derive(serde::Serialize)]
+struct ModuleOverview
+{
+    _generated_by: &'static str,
+    _note: String,
+    #[serde(flatten)]
+    config: serde_json::Value,
+}
 
 /// Generates overview JSON files for every registered config and logs the result.
 pub fn generate()
@@ -52,51 +65,30 @@ pub fn generate_entries_in_folder(
 {
     let folder = Path::new(folder_path);
 
-    // Phase 1: Sort deterministically and enforce one registered config per crate.
+    // Phase 1: Sort deterministically and enforce one registered config per crate (case-insensitively).
     let validated_entries = validate_unique_entries(entries)?;
 
     // Phase 2: Serialize every config in memory before touching the filesystem.
     let planned_files = serialize_entries(folder, &validated_entries)?;
 
     // Phase 3: Ensure the target path is safe and no target filename collides with an unrelated file.
-    check_for_unrelated_conflicts(folder, &planned_files)?;
+    filesystem::check_for_unrelated_conflicts(folder, &planned_files)?;
 
     // Phase 4: Create the folder (if needed) and atomically write each file via a temp file.
-    if let Err(source) = std::fs::create_dir_all(folder)
-    {
-        return Err(OverviewError::Io {
-            path: folder.to_path_buf(),
-            source,
-        });
-    }
+    filesystem::create_output_folder(folder)?;
 
-    let mut written_file_names: HashSet<String> = HashSet::with_capacity(planned_files.len());
+    let mut written_file_names_lowercase: HashSet<String> =
+        HashSet::with_capacity(planned_files.len());
     for planned in &planned_files
     {
-        write_file_atomically(folder, &planned.file_name, &planned.target_path, &planned.contents)?;
-        written_file_names.insert(planned.file_name.clone());
+        filesystem::write_file_atomically(folder, planned)?;
+        written_file_names_lowercase.insert(planned.file_name.to_ascii_lowercase());
     }
 
     // Phase 5: Remove stale generated .json files while preserving unrelated files.
-    remove_stale_generated_files(folder, &written_file_names)?;
+    filesystem::remove_stale_generated_files(folder, &written_file_names_lowercase)?;
 
     return Ok(planned_files.len());
-}
-
-struct PlannedOverviewFile
-{
-    file_name: String,
-    target_path: PathBuf,
-    contents: String,
-}
-
-#[derive(serde::Serialize)]
-struct ModuleOverview
-{
-    _generated_by: &'static str,
-    _note: String,
-    #[serde(flatten)]
-    config: serde_json::Value,
 }
 
 fn validate_unique_entries<'entries>(
@@ -109,9 +101,15 @@ fn validate_unique_entries<'entries>(
         sorted_entries.push(entry);
     }
 
-    sorted_entries.sort_by(|left, right| {
-        return (left.module_name(), left.source_file, left.module_path)
-            .cmp(&(right.module_name(), right.source_file, right.module_path));
+    // Sort by normalized lowercase crate name first so case-only collisions (e.g. `Email` vs `email`)
+    // are always adjacent while preserving each crate's original capitalization.
+    sorted_entries.sort_by_cached_key(|entry| {
+        return (
+            entry.module_name().to_ascii_lowercase(),
+            entry.module_name(),
+            entry.source_file,
+            entry.module_path,
+        );
     });
 
     let mut previous_entry: Option<&'entries RegisteredConfig> = None;
@@ -122,10 +120,10 @@ fn validate_unique_entries<'entries>(
 
         if let Some(previous) = previous_entry
         {
-            if previous.module_name() == crate_name
+            if previous.module_name().eq_ignore_ascii_case(crate_name)
             {
                 return Err(OverviewError::DuplicateCrateConfig {
-                    crate_name: crate_name.to_string(),
+                    crate_name: previous.module_name().to_string(),
                     first_source_file: previous.source_file.to_string(),
                     first_module_path: previous.module_path.to_string(),
                     second_source_file: entry.source_file.to_string(),
@@ -142,18 +140,23 @@ fn validate_unique_entries<'entries>(
 
 fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), OverviewError>
 {
-    let is_invalid = crate_name.is_empty()
-        || crate_name == "."
-        || crate_name == ".."
-        || crate_name.contains('/')
-        || crate_name.contains('\\');
-
-    if is_invalid
+    if crate_name.is_empty()
     {
         return Err(OverviewError::InvalidCrateName {
             crate_name: crate_name.to_string(),
             source_file: source_file.to_string(),
         });
+    }
+
+    for byte in crate_name.bytes()
+    {
+        if !byte.is_ascii_alphanumeric() && byte != b'_'
+        {
+            return Err(OverviewError::InvalidCrateName {
+                crate_name: crate_name.to_string(),
+                source_file: source_file.to_string(),
+            });
+        }
     }
 
     return Ok(());
@@ -182,29 +185,40 @@ fn serialize_entries(
             }
         };
 
-        if let serde_json::Value::Object(fields) = &config
+        // Explicitly require a JSON object root (Serde's `#[serde(flatten)]` otherwise silently accepts `null`).
+        let fields = match &config
         {
-            if fields.contains_key(GENERATED_MARKER_KEY)
+            serde_json::Value::Object(fields) => fields,
+            _ =>
             {
                 return Err(OverviewError::SerializeFailed {
                     crate_name: crate_name.to_string(),
                     source_file: entry.source_file.to_string(),
                     source: serde_json::Error::custom(
-                        "config cannot define reserved field '_generated_by'",
+                        "config root must serialize to a JSON object",
                     ),
                 });
             }
+        };
 
-            if fields.contains_key("_note")
-            {
-                return Err(OverviewError::SerializeFailed {
-                    crate_name: crate_name.to_string(),
-                    source_file: entry.source_file.to_string(),
-                    source: serde_json::Error::custom(
-                        "config cannot define reserved field '_note'",
-                    ),
-                });
-            }
+        if fields.contains_key(GENERATED_MARKER_KEY)
+        {
+            return Err(OverviewError::SerializeFailed {
+                crate_name: crate_name.to_string(),
+                source_file: entry.source_file.to_string(),
+                source: serde_json::Error::custom(
+                    "config cannot define reserved field '_generated_by'",
+                ),
+            });
+        }
+
+        if fields.contains_key("_note")
+        {
+            return Err(OverviewError::SerializeFailed {
+                crate_name: crate_name.to_string(),
+                source_file: entry.source_file.to_string(),
+                source: serde_json::Error::custom("config cannot define reserved field '_note'"),
+            });
         }
 
         let overview = ModuleOverview {
@@ -241,243 +255,4 @@ fn serialize_entries(
     }
 
     return Ok(planned_files);
-}
-
-fn check_for_unrelated_conflicts(
-    folder: &Path,
-    planned_files: &[PlannedOverviewFile],
-) -> Result<(), OverviewError>
-{
-    match std::fs::symlink_metadata(folder)
-    {
-        Ok(metadata) =>
-        {
-            if !metadata.is_dir()
-            {
-                return Err(OverviewError::UnrelatedFileConflict {
-                    path: folder.to_path_buf(),
-                });
-            }
-        }
-        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(source) =>
-        {
-            return Err(OverviewError::Io {
-                path: folder.to_path_buf(),
-                source,
-            });
-        }
-    }
-
-    for planned in planned_files
-    {
-        match std::fs::symlink_metadata(&planned.target_path)
-        {
-            Ok(metadata) =>
-            {
-                if !metadata.is_file()
-                {
-                    return Err(OverviewError::UnrelatedFileConflict {
-                        path: planned.target_path.clone(),
-                    });
-                }
-
-                if !is_generated_overview_file(&planned.target_path)?
-                {
-                    return Err(OverviewError::UnrelatedFileConflict {
-                        path: planned.target_path.clone(),
-                    });
-                }
-            }
-            Err(source) if source.kind() == ErrorKind::NotFound => continue,
-            Err(source) =>
-            {
-                return Err(OverviewError::Io {
-                    path: planned.target_path.clone(),
-                    source,
-                });
-            }
-        }
-    }
-
-    return Ok(());
-}
-
-// Macro suggestion (declarative macro): the repeated `match ... { Err(source) => return Err(OverviewError::Io { path, source }) }`
-// conversions in this file could be condensed with a small local `io_try!(expr, path)` macro if more filesystem steps are added.
-fn write_file_atomically(
-    folder: &Path,
-    file_name: &str,
-    target_path: &Path,
-    contents: &str,
-) -> Result<(), OverviewError>
-{
-    let process_id = std::process::id();
-    let (temp_path, mut temp_file) = loop
-    {
-        let sequence = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let candidate_path = folder.join(format!(".{file_name}.tmp.{process_id}.{sequence}"));
-
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate_path)
-        {
-            Ok(file) => break (candidate_path, file),
-            Err(source) if source.kind() == ErrorKind::AlreadyExists => continue,
-            Err(source) =>
-            {
-                return Err(OverviewError::Io {
-                    path: candidate_path,
-                    source,
-                });
-            }
-        }
-    };
-
-    if let Err(source) = temp_file.write_all(contents.as_bytes())
-    {
-        drop(temp_file);
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
-            path: temp_path,
-            source,
-        });
-    }
-
-    if let Err(source) = temp_file.sync_all()
-    {
-        drop(temp_file);
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
-            path: temp_path,
-            source,
-        });
-    }
-
-    drop(temp_file);
-
-    if let Err(source) = std::fs::rename(&temp_path, target_path)
-    {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
-            path: target_path.to_path_buf(),
-            source,
-        });
-    }
-
-    return Ok(());
-}
-
-fn remove_stale_generated_files(
-    folder: &Path,
-    written_file_names: &HashSet<String>,
-) -> Result<(), OverviewError>
-{
-    let directory_entries = match std::fs::read_dir(folder)
-    {
-        Ok(entries) => entries,
-        Err(source) =>
-        {
-            return Err(OverviewError::Io {
-                path: folder.to_path_buf(),
-                source,
-            });
-        }
-    };
-
-    for entry_result in directory_entries
-    {
-        let entry = match entry_result
-        {
-            Ok(entry) => entry,
-            Err(source) =>
-            {
-                return Err(OverviewError::Io {
-                    path: folder.to_path_buf(),
-                    source,
-                });
-            }
-        };
-
-        let path = entry.path();
-        let file_type = match entry.file_type()
-        {
-            Ok(file_type) => file_type,
-            Err(source) =>
-            {
-                return Err(OverviewError::Io { path, source });
-            }
-        };
-
-        // Leave subdirectories and symlinks untouched.
-        if !file_type.is_file()
-        {
-            continue;
-        }
-
-        if let Some(file_name) = path.file_name()
-        {
-            if let Some(file_name_str) = file_name.to_str()
-            {
-                if written_file_names.contains(file_name_str)
-                {
-                    continue;
-                }
-            }
-        }
-
-        let is_json = match path.extension()
-        {
-            Some(extension) => extension == "json",
-            None => false,
-        };
-        if !is_json
-        {
-            continue;
-        }
-
-        if is_generated_overview_file(&path)?
-        {
-            if let Err(source) = std::fs::remove_file(&path)
-            {
-                return Err(OverviewError::Io { path, source });
-            }
-        }
-    }
-
-    return Ok(());
-}
-
-fn is_generated_overview_file(path: &Path) -> Result<bool, OverviewError>
-{
-    let bytes = match std::fs::read(path)
-    {
-        Ok(bytes) => bytes,
-        Err(source) =>
-        {
-            return Err(OverviewError::Io {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-
-    let value: serde_json::Value = match serde_json::from_slice(&bytes)
-    {
-        Ok(value) => value,
-        Err(_) => return Ok(false),
-    };
-
-    let object = match value.as_object()
-    {
-        Some(object) => object,
-        None => return Ok(false),
-    };
-
-    match object.get(GENERATED_MARKER_KEY)
-    {
-        Some(serde_json::Value::String(marker)) => return Ok(marker == GENERATED_MARKER_VALUE),
-        _ => return Ok(false),
-    }
 }

@@ -51,9 +51,28 @@ impl fmt::Display for OverviewError
                 second_module_path,
             } =>
             {
+                let first_crate_name = match first_module_path.split("::").next()
+                {
+                    Some(name) if !name.is_empty() => name,
+                    _ => crate_name.as_str(),
+                };
+                let second_crate_name = match second_module_path.split("::").next()
+                {
+                    Some(name) if !name.is_empty() => name,
+                    _ => crate_name.as_str(),
+                };
+
+                if first_crate_name == second_crate_name
+                {
+                    return write!(
+                        formatter,
+                        "duplicate config registration for crate '{crate_name}': '{first_source_file}' ({first_module_path}) conflicts with '{second_source_file}' ({second_module_path})",
+                    );
+                }
+
                 return write!(
                     formatter,
-                    "duplicate config registration for crate '{crate_name}': '{first_source_file}' ({first_module_path}) conflicts with '{second_source_file}' ({second_module_path})",
+                    "case-insensitive crate name collision between '{first_crate_name}' and '{second_crate_name}': '{first_source_file}' ({first_module_path}) conflicts with '{second_source_file}' ({second_module_path})",
                 );
             }
             Self::InvalidCrateName {
@@ -63,7 +82,7 @@ impl fmt::Display for OverviewError
             {
                 return write!(
                     formatter,
-                    "invalid crate name '{crate_name}' registered from '{source_file}'",
+                    "invalid crate name '{crate_name}' registered from '{source_file}' (must contain only ASCII alphanumeric characters and '_')",
                 );
             }
             Self::SerializeFailed {

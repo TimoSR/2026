@@ -21,7 +21,8 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 │       ├── lib.rs              # Pure table of contents, re-exports, and macro compile-fail doctests
 │       ├── error.rs            # Typed `OverviewError` variants for collisions, serialization, conflicts, I/O
 │       ├── registry.rs         # `linkme` distributed static slice + `config_overview::register_config!` macro
-│       ├── writer.rs           # Validates uniqueness, serializes in memory, atomically writes `config/*.json`
+│       ├── writer.rs           # Validation, serialization, and orchestration
+│       ├── filesystem.rs       # Conflict detection, atomic temp-file writes, and marker-verified cleanup
 │       └── tests/              # Unit tests for collisions, serialization failures, conflicts, and cleanup
 │   └── tests/                  # Integration tests for `#[config_overview::register]` and duplicate detection
 ├── http_server/
@@ -131,6 +132,7 @@ Because `CONFIG` is `const`, fields use types such as `&'static str` and `&'stat
 
 - **No secrets in `_config.rs`.** Everything in it is written to the overview folder in plain text. Store the name of an environment variable instead, as the email example does.
 - **No custom config DSL.** Every crate defines ordinary Rust structs—full `rustfmt`, `rust-analyzer`, floats, custom derives, and arbitrary nesting work out of the box.
+- **Upgrading from earlier overview files.** Generated files now include `"_generated_by": "config_overview"`. If your `config/` folder still contains legacy `.json` files generated before this marker was introduced, `config_overview` intentionally refuses to overwrite them (treating them as unrelated files rather than deleting them automatically). Inspect `config/` and manually remove only the legacy generated `.json` files you recognize (for example `rm config/http_server.json config/email.json`), leaving any unrelated files intact, then run the binary again to regenerate them with the marker.
 
 ## Running & testing
 

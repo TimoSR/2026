@@ -1,4 +1,5 @@
 mod error;
+mod filesystem;
 mod registry;
 mod writer;
 

@@ -134,6 +134,22 @@ fn serialize_non_object() -> serde_json::Result<serde_json::Value>
     return to_json_value(&42u32);
 }
 
+fn serialize_null_option() -> serde_json::Result<serde_json::Value>
+{
+    let empty: Option<HttpConfigV1> = None;
+    return to_json_value(&empty);
+}
+
+fn serialize_null_unit() -> serde_json::Result<serde_json::Value>
+{
+    return to_json_value(&());
+}
+
+fn serialize_array() -> serde_json::Result<serde_json::Value>
+{
+    return to_json_value(&[1u32, 2u32, 3u32]);
+}
+
 fn read_json_object(path: &Path) -> serde_json::Map<String, serde_json::Value>
 {
     let text = std::fs::read_to_string(path).expect("should read generated JSON file");
@@ -574,4 +590,189 @@ fn empty_entries_removes_stale_generated_files_and_keeps_unrelated_files()
         std::fs::read_to_string(&unrelated_path).expect("keep.json should remain"),
         "{\"keep\": 1}\n",
     );
+}
+
+#[test]
+fn rejects_case_insensitive_crate_collisions_preserving_original_casing()
+{
+    let folder = TempTestFolder::new("case_insensitive_collision");
+    let entries = [
+        RegisteredConfig {
+            module_path: "email::_config",
+            source_file: "email/src/_config.rs",
+            serialize: serialize_email,
+        },
+        RegisteredConfig {
+            module_path: "Email::_config",
+            source_file: "Email/src/_config.rs",
+            serialize: serialize_email,
+        },
+    ];
+
+    let error = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect_err("case-insensitive crate name collisions must fail");
+
+    let display = error.to_string();
+    assert!(display.contains("Email"));
+    assert!(display.contains("email"));
+    assert!(display.contains("Email/src/_config.rs"));
+    assert!(display.contains("email/src/_config.rs"));
+
+    match error
+    {
+        OverviewError::DuplicateCrateConfig {
+            crate_name,
+            first_source_file,
+            first_module_path,
+            second_source_file,
+            second_module_path,
+        } =>
+        {
+            assert_eq!(crate_name, "Email");
+            assert_eq!(first_source_file, "Email/src/_config.rs");
+            assert_eq!(first_module_path, "Email::_config");
+            assert_eq!(second_source_file, "email/src/_config.rs");
+            assert_eq!(second_module_path, "email::_config");
+        }
+        other => panic!("expected DuplicateCrateConfig, got: {other:?}"),
+    }
+
+    assert!(!folder.path.exists());
+}
+
+#[test]
+fn preserves_original_capitalization_in_generated_filename()
+{
+    let folder = TempTestFolder::new("preserve_casing");
+    let entries = [RegisteredConfig {
+        module_path: "EmailService::_config",
+        source_file: "EmailService/src/_config.rs",
+        serialize: serialize_email,
+    }];
+
+    let first_count = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect("first generation should succeed");
+    assert_eq!(first_count, 1);
+
+    let second_count = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect("second generation should succeed without deleting regenerated file");
+    assert_eq!(second_count, 1);
+
+    let mut found_exact_name = false;
+    let dir_entries = std::fs::read_dir(&folder.path).expect("should read test folder");
+    for entry_result in dir_entries
+    {
+        let entry = entry_result.expect("should read directory entry");
+        if entry.file_name() == "EmailService.json"
+        {
+            found_exact_name = true;
+            break;
+        }
+    }
+
+    assert!(
+        found_exact_name,
+        "generated filename should preserve original crate capitalization",
+    );
+}
+
+#[test]
+fn rejects_null_root_config_before_touching_filesystem()
+{
+    let folder = TempTestFolder::new("null_root");
+    let serializers: [(&str, fn() -> serde_json::Result<serde_json::Value>); 2] = [
+        ("null_option", serialize_null_option),
+        ("null_unit", serialize_null_unit),
+    ];
+
+    for (crate_name, serialize) in serializers
+    {
+        let entries = [RegisteredConfig {
+            module_path: crate_name,
+            source_file: "null_crate/src/_config.rs",
+            serialize,
+        }];
+
+        let error = generate_entries_in_folder(folder.path_str(), &entries)
+            .expect_err("null config root must be rejected");
+
+        let display = error.to_string();
+        assert!(display.contains("JSON object"));
+
+        match error
+        {
+            OverviewError::SerializeFailed {
+                crate_name: failed_crate,
+                ..
+            } =>
+            {
+                assert_eq!(failed_crate, crate_name);
+            }
+            other => panic!("expected SerializeFailed, got: {other:?}"),
+        }
+
+        assert!(
+            !folder.path.exists(),
+            "null config rejection should happen before touching the filesystem",
+        );
+    }
+}
+
+#[test]
+fn rejects_array_root_config_before_touching_filesystem()
+{
+    let folder = TempTestFolder::new("array_root");
+    let entries = [RegisteredConfig {
+        module_path: "array_crate::_config",
+        source_file: "array_crate/src/_config.rs",
+        serialize: serialize_array,
+    }];
+
+    let error = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect_err("array config root must be rejected");
+
+    assert!(error.to_string().contains("JSON object"));
+    match error
+    {
+        OverviewError::SerializeFailed { crate_name, .. } =>
+        {
+            assert_eq!(crate_name, "array_crate");
+        }
+        other => panic!("expected SerializeFailed, got: {other:?}"),
+    }
+
+    assert!(!folder.path.exists());
+}
+
+#[test]
+fn rejects_non_ascii_crate_name_before_touching_filesystem()
+{
+    let folder = TempTestFolder::new("non_ascii_crate");
+    let entries = [RegisteredConfig {
+        module_path: "Émail::_config",
+        source_file: "Émail/src/_config.rs",
+        serialize: serialize_email,
+    }];
+
+    let error = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect_err("non-ASCII crate names must be rejected");
+
+    let display = error.to_string();
+    assert!(display.contains("Émail"));
+    assert!(display.contains("ASCII"));
+
+    match error
+    {
+        OverviewError::InvalidCrateName {
+            crate_name,
+            source_file,
+        } =>
+        {
+            assert_eq!(crate_name, "Émail");
+            assert_eq!(source_file, "Émail/src/_config.rs");
+        }
+        other => panic!("expected InvalidCrateName, got: {other:?}"),
+    }
+
+    assert!(!folder.path.exists());
 }
