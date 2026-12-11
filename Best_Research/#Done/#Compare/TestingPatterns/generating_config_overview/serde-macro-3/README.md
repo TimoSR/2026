@@ -18,9 +18,12 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 │   │   ├── Cargo.toml
 │   │   └── src/lib.rs
 │   └── src/
-│       ├── lib.rs              # Pure table of contents + re-exports
-│       ├── registry.rs         # Pre-main reflection-style registry + `config_overview::register_config!` macro
-│       └── writer.rs           # Discovers all registered configs and writes `config/*.json`
+│       ├── lib.rs              # Pure table of contents, re-exports, and macro compile-fail doctests
+│       ├── error.rs            # Typed `OverviewError` variants for collisions, serialization, conflicts, I/O
+│       ├── registry.rs         # `linkme` distributed static slice + `config_overview::register_config!` macro
+│       ├── writer.rs           # Validates uniqueness, serializes in memory, atomically writes `config/*.json`
+│       └── tests/              # Unit tests for collisions, serialization failures, conflicts, and cleanup
+│   └── tests/                  # Integration tests for `#[config_overview::register]` and duplicate detection
 ├── http_server/
 │   ├── Cargo.toml
 │   └── src/
@@ -104,13 +107,13 @@ config/
   email.json
 ```
 
-Each file contains that crate's config fields. The files are output only: nothing reads them back, so editing them changes nothing. To change a setting, edit `<module>/src/_config.rs` and rebuild.
+Each file contains that crate's **compiled default** config fields (runtime overrides passed to constructors are not reflected). The files are output only: nothing reads them back, so editing them changes nothing. To change a setting, edit `<module>/src/_config.rs` and rebuild.
 
-The folder is regenerated on every run and is not committed. The `.json` files from the previous run are deleted first, so a removed or renamed module does not leave a stale file behind.
+The folder is regenerated on every run and is not committed. Every config is validated (one per crate) and serialized in memory before touching disk, each file is written atomically via a temporary file, and only stale `.json` files carrying the `"_generated_by": "config_overview"` marker are removed—unrelated files (even with conflicting filenames) are preserved and reported.
 
-The overview is written by `write_module_file` in `config_overview/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
+The overview is written by `generate_entries_in_folder` in `config_overview/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
 
-For a deep dive into how `#[config_overview::register]` and `config_overview::generate()` discover configs automatically before `main()`, see [config_overview/docs/config_overview_reflection.md](config_overview/docs/config_overview_reflection.md).
+For a deep dive into how `#[config_overview::register]` and `config_overview::generate()` discover configs automatically via `linkme`, see [config_overview/docs/config_overview_reflection.md](config_overview/docs/config_overview_reflection.md).
 
 ### More complex values
 

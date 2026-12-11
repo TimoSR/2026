@@ -1,6 +1,6 @@
 # Reflection-Style Config Discovery (`config_overview::generate()`)
 
-Rust does not have runtime reflection like C# or Java, where you can scan assemblies for every type marked with an attribute. This project implements a lightweight, zero-extra-dependency equivalent so `src/main.rs` only needs a single call:
+Rust does not have runtime reflection like C# or Java, where you can scan assemblies for every type marked with an attribute. This project uses a [`linkme`](https://docs.rs/linkme) distributed static slice behind a small attribute macro so `src/main.rs` only needs a single call:
 
 ```rust
 fn main()
@@ -16,7 +16,7 @@ fn main()
 }
 ```
 
-No module list lives in `src/main.rs` or inside the `config_overview` crate. Instead, each module crate defines plain Rust structs in `<crate>/src/_config.rs` and registers its `CONFIG`, and `config_overview::generate()` discovers every registered module automatically.
+No module list lives in `src/main.rs` or inside the `config_overview` crate. Instead, each module crate defines plain Rust structs in `<crate>/src/_config.rs` and annotates its `CONFIG` with `#[config_overview::register]`, and `config_overview::generate()` discovers every registered module automatically.
 
 ---
 
@@ -43,7 +43,7 @@ With self-registration, the dependency direction is inverted:
 ```
 
 - `config_overview` knows **nothing** about `http_server`, `email`, or any future crate.
-- Each module crate depends on `config_overview` and registers its own `CONFIG` inside `<crate>/src/_config.rs`.
+- Each module crate depends only on `config_overview` and `serde` (never on `linkme` or `serde_json`).
 - `src/main.rs` calls `config_overview::generate()` once at startup.
 
 *(Generated JSON snapshots are written to the gitignored `config/` directory so runtime output stays separate from the `config_overview/` crate directory.)*
@@ -52,7 +52,7 @@ With self-registration, the dependency direction is inverted:
 
 ## 2. How It Works End-to-End
 
-### Step 1: Attribute Macro & Registration (`config_overview/macros/src/lib.rs`, `config_overview/src/registry.rs`)
+### Step 1: Attribute Macro & Link-Time Registration (`config_overview/macros/src/lib.rs`, `config_overview/src/registry.rs`)
 
 Each module crate defines plain `#[derive(serde::Serialize)]` structs in `_config.rs` and annotates `CONFIG` directly with `#[config_overview::register]`:
 
@@ -61,45 +61,39 @@ Each module crate defines plain `#[derive(serde::Serialize)]` structs in `_confi
 pub const CONFIG: Config = Config { ... };
 ```
 
-The zero-dependency `config_overview_macros` proc-macro crate inspects the annotated `const` (or `static`) item, extracts its identifier (`CONFIG`), and appends `::config_overview::register_config!(CONFIG);` right alongside it.
+The zero-dependency `config_overview_macros` proc-macro crate validates that the attribute has no arguments and sits on a named, typed `const` or immutable `static` item (rejecting functions, `const fn`, `static mut`, `const _`, structs, etc.), extracts its identifier (`CONFIG`), and appends `::config_overview::register_config!(CONFIG);` right alongside it.
 
-At compile time, `config_overview::register_config!` expands inside the caller's module to an anonymous `const _: ()` block containing:
+At compile time, `config_overview::register_config!` expands inside the caller's module to an anonymous `const _: ()` block that places a `RegisteredConfig` static entry into `config_overview`'s `linkme::distributed_slice` (`REGISTRY`):
 
-1. **An `extern "C"` startup function** (`__overview_register_config`) that calls `config_overview::submit(...)` with a `RegisteredConfig`:
-   - `module_path: module_path!()` — expands in the **caller's** module (e.g. `"http_server::_config"`). Taking the first segment before `"::"` gives the crate name (`"http_server"`).
-   - `source_file: file!()` — expands to the **caller's** real source path (e.g. `"http_server/src/_config.rs"`), used for the `_note` field in the generated JSON.
-   - `serialize: || $crate::to_json_value(&$config)` — a plain function pointer (`fn() -> serde_json::Result<serde_json::Value>`) that erases the concrete `Config` type so heterogeneous configs from different crates can be stored in the same `Vec<RegisteredConfig>`.
-2. **A `#[used]` static function pointer** placed in the operating system's pre-`main` initializer section:
+- `module_path: module_path!()` — expands in the **caller's** module (e.g. `"http_server::_config"`). Taking the first segment before `"::"` gives the crate name (`"http_server"`).
+- `source_file: file!()` — expands to the **caller's** real source path (e.g. `"http_server/src/_config.rs"`), used for the `_note` field and duplicate-registration error messages.
+- `serialize: __overview_serialize_config` — a plain `fn() -> serde_json::Result<serde_json::Value>` pointer calling `config_overview::to_json_value(&CONFIG)`, erasing the concrete `Config` type so heterogeneous configs from different crates fit into one static slice.
 
-| Platform | Linker section |
-| :--- | :--- |
-| macOS / iOS | `__DATA,__mod_init_func` |
-| Linux / Android / BSD | `.init_array` |
-| Windows | `.CRT$XCU` |
+Because `linkme` is re-exported privately through `config_overview::__private` (using `#[linkme(crate = ...)]`), module crates never need `linkme` or `serde_json` in their own `Cargo.toml`.
 
-Because `to_json_value` lives inside `config_overview`, module crates only need `serde` (for `#[derive(serde::Serialize)]`) and never need `serde_json` in their own `Cargo.toml`.
+### Step 2: Link-Time Assembly (No Pre-`main` Code Execution)
 
-### Step 2: Pre-`main` Execution
+The linker gathers every `#[distributed_slice(REGISTRY)]` entry across all linked crates into a single contiguous `&'static [RegisteredConfig]` slice.
 
-Before Rust enters `fn main()`, the OS loader / C runtime automatically invokes every function pointer recorded in the platform's init section:
+- No `Mutex` or runtime lock poisoning.
+- No pre-`main` heap allocation.
+- No custom `unsafe` linker-section code in this repository.
 
-1. `__overview_register_config` in `http_server` runs and pushes `http_server`'s `RegisteredConfig` into `REGISTRY`.
-2. `__overview_register_config` in `email` runs and pushes `email`'s `RegisteredConfig` into `REGISTRY`.
-
-`REGISTRY` is a global `static Mutex<Vec<RegisteredConfig>>` initialized with `Mutex::new(Vec::new())` (const-initialized, no lazy initialization crate needed). `submit()` also checks `module_path` to avoid duplicate entries.
-
-### Step 3: Discovery and JSON Generation (`config_overview/src/writer.rs`)
+### Step 3: Validated, Atomic JSON Generation (`config_overview/src/writer.rs`)
 
 When `main()` calls `config_overview::generate()`:
 
-1. `generate()` delegates to `try_generate()` → `generate_in_folder(OVERVIEW_FOLDER_PATH)` and logs the outcome (graceful failure—it prints to `stderr` on I/O errors instead of panicking).
-2. `generate_in_folder` creates `config/` if needed and deletes any existing `.json` files inside it so removed or renamed crates do not leave stale files behind.
-3. It calls `config_overview::registered()` to fetch every `RegisteredConfig` collected before `main()`.
-4. Entries are sorted by `module_name()` so processing order is deterministic regardless of OS initializer order.
-5. For each entry, `write_module_file`:
-   - Calls `(entry.serialize)()` to convert that crate's `CONFIG` into a `serde_json::Value` (preserving struct field order via `serde_json`'s `preserve_order` feature).
-   - Wraps it in `ModuleOverview { _note, #[serde(flatten)] config }`, placing `_note` at the top followed by the config's fields.
-   - Writes formatted JSON to `config/<module_name>.json`.
+1. **Validate uniqueness in memory:** Entries are sorted deterministically by `(crate_name, source_file, module_path)`. Exactly one config per crate is enforced—if two registrations belong to the same crate, generation aborts with `OverviewError::DuplicateCrateConfig` naming both conflicting source files and module paths before touching disk.
+2. **Serialize everything in memory:** Every entry is serialized via `(entry.serialize)()` and formatted as pretty JSON wrapped with:
+   - `"_generated_by": "config_overview"` (dedicated generated-file marker)
+   - `"_note": "Compiled default config from <source_file>. Runtime overrides are not shown; editing this file has no effect."`
+   - `#[serde(flatten)] config` (preserving struct field order via `serde_json`'s `preserve_order` feature).
+   If any serialization fails (or a config defines a reserved `_generated_by` / `_note` field), generation aborts with `OverviewError::SerializeFailed` before touching the filesystem.
+3. **Check for unrelated file conflicts:** Before writing or deleting anything, every target `<folder>/<crate>.json` is inspected. If a path already exists and is not a regular file carrying `"_generated_by": "config_overview"`, generation aborts with `OverviewError::UnrelatedFileConflict` and preserves the existing file.
+4. **Atomic replacement via temporary files:** Each file is written to a unique temporary file in the same directory (`.<crate>.json.tmp.<pid>.<seq>`), synced to disk, and atomically renamed into place.
+5. **Marker-verified stale cleanup:** Any remaining `.json` file in the folder that was not written in this run is deleted **only** if it is a regular file containing `"_generated_by": "config_overview"`. Unrelated `.json` files, invalid JSON files, non-JSON files, directories, and symlinks are preserved.
+
+`generate()` delegates to `try_generate()` → `generate_in_folder(OVERVIEW_FOLDER_PATH)` → `generate_entries_in_folder(folder_path, registered())` and logs success or error gracefully instead of panicking.
 
 ---
 
@@ -107,13 +101,16 @@ When `main()` calls `config_overview::generate()`:
 
 | Item | Purpose |
 | :--- | :--- |
-| `#[config_overview::register]` | Attribute macro placed directly on `pub const CONFIG` to register it for automatic discovery before `main()`. |
+| `#[config_overview::register]` | Attribute macro placed directly on `pub const CONFIG` (or immutable `static`) to register it in the `linkme` distributed slice. |
 | `config_overview::register_config!(CONFIG)` | Lower-level declarative macro expanded by `#[config_overview::register]` (also usable directly if preferred). |
 | `config_overview::generate()` | Simple default: generates all overview JSON files in `config/` and prints success or error. |
-| `config_overview::try_generate()` | Escape hatch returning `std::io::Result<usize>` (number of modules written) for callers that want explicit error handling. |
+| `config_overview::try_generate()` | Escape hatch returning `Result<usize, OverviewError>` (number of modules written) for callers that want explicit error handling. |
 | `config_overview::generate_in_folder(path)` | Escape hatch writing overview JSON files to a custom directory (useful in tests or tools). |
-| `config_overview::registered()` | Returns a `Vec<RegisteredConfig>` snapshot of all discovered configs. |
+| `config_overview::generate_entries_in_folder(path, entries)` | Pure entry-point taking an explicit slice of `RegisteredConfig` entries (useful in tests or custom tools). |
+| `config_overview::registered()` | Returns the `&'static [RegisteredConfig]` slice of all discovered configs. |
+| `config_overview::OverviewError` | Typed error enum (`DuplicateCrateConfig`, `InvalidCrateName`, `SerializeFailed`, `UnrelatedFileConflict`, `Io`). |
 | `config_overview::OVERVIEW_FOLDER_PATH` | Default output folder (`"config"`). |
+| `config_overview::GENERATED_MARKER_KEY` / `GENERATED_MARKER_VALUE` | Dedicated marker (`"_generated_by": "config_overview"`) identifying generator-owned overview files. |
 
 ---
 
@@ -133,7 +130,7 @@ No edits to `config_overview/` or `config_overview::generate()` are needed.
 
 ## 5. Caveats & Design Notes
 
-- **The crate must be linked into the binary.** Pre-`main` initializers only run for crates the linker includes in the executable. If a crate is declared in `Cargo.toml` but never referenced anywhere in the program, the linker may omit it entirely and its config will not appear in `config/`.
-- **Initializer order is unspecified across crates.** Never assume one crate's registration runs before another's; `generate_in_folder` sorts entries by `module_name()` before writing.
-- **Rust 2024 `#[unsafe(link_section = ...)]`.** Placing a static in a custom linker section is marked `unsafe` in Rust 2024 because an invalid section name or signature is undefined behavior. That `unsafe` is isolated inside `config_overview/src/registry.rs`, keeping all module crates 100% safe Rust.
-- **Comparison with ecosystem crates.** This pattern uses the same underlying linker mechanism as crates like [`inventory`](https://docs.rs/inventory) and [`ctor`](https://docs.rs/ctor), combined with a tiny zero-dependency `proc-macro` crate (`config_overview/macros/`) so registration reads like a C# attribute (`#[config_overview::register]`) without adding `syn` or `quote` to the build.
+- **Overview shows compiled defaults.** If a caller constructs a service with a runtime override (e.g. `http_server::Config { port: 9090, ..http_server::CONFIG }`), `config/http_server.json` still records the compiled default (`8080`). The generated `_note` states this explicitly.
+- **The crate must be linked into the binary.** Distributed-slice entries only appear for crates the linker includes in the executable. If a crate is declared in `Cargo.toml` but never referenced anywhere in the program, the linker may omit it entirely and its config will not appear in `config/`.
+- **Slice order is unspecified across crates.** Never assume one crate's entry appears before another's in `REGISTRY`; `generate_entries_in_folder` sorts entries deterministically before validating and writing.
+- **One config per crate.** Multiple `#[config_overview::register]` annotations within the same crate produce an explicit `OverviewError::DuplicateCrateConfig` naming both conflicting source paths instead of silently overwriting `<crate>.json`.
