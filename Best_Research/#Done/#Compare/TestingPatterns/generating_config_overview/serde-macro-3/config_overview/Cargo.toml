@@ -1,0 +1,9 @@
+[package]
+name = "config_overview"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+config_overview_macros = { path = "macros" }
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,28 @@
+{
+  "_note": "Generated at startup from email/src/_config.rs. Editing this file has no effect.",
+  "sender_address": "noreply@example.com",
+  "retry": {
+    "max_attempts": 3,
+    "delay_seconds": 10
+  },
+  "flags": {
+    "enable_sending": false
+  },
+  "smtp_servers": [
+    {
+      "host": "smtp.example.com",
+      "port": 465,
+      "security": "Tls",
+      "login": {
+        "username": "mailer",
+        "password_environment_variable": "SMTP_PASSWORD"
+      }
+    },
+    {
+      "host": "localhost",
+      "port": 25,
+      "security": "None",
+      "login": null
+    }
+  ]
+}
