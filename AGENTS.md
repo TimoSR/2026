@@ -148,3 +148,42 @@ let options = ClientOptions {
 
 let client = Client::new(token, options);
 ```
+
+## Module Structure (Rust)
+
+Keep `src/main.rs` as a thin entry point with **no `mod` declarations**.
+
+- Place `mod` declarations inside library crates' `src/lib.rs` (pure table of
+  contents + `pub use` re-exports).
+- Keep internal modules private (`mod` or `pub(crate) mod`) by default and
+  expose only the intended public API through `src/lib.rs`.
+- Organize distinct components as Cargo workspace library crates. In a
+  single-package project, wire modules in `src/lib.rs` and call into the
+  library crate from `src/main.rs`.
+
+## Import Style (Rust)
+
+Prefer explicit crate-level `use` declarations at the top of a file paired with
+qualified call sites (similar to C++ `#include` / C# `using` with explicit
+namespaces):
+
+```rust
+use config_overview;
+use email;
+use http_server;
+
+fn main()
+{
+    config_overview::generate();
+
+    let mut server = http_server::Server::new(http_server::CONFIG);
+    server.start();
+    server.stop();
+
+    let email_service = email::Service::new(email::CONFIG);
+    email_service.send_welcome_email("someone@example.com");
+}
+```
+
+Avoid importing bare symbols (`use http_server::CONFIG;`) when the crate prefix
+adds clarity or prevents collisions (`CONFIG`, `Config`, `Server`, `run`).

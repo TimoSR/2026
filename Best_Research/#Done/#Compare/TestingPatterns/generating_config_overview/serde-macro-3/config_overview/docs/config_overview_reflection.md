@@ -3,6 +3,10 @@
 Rust does not have runtime reflection like C# or Java, where you can scan assemblies for every type marked with an attribute. This project uses a [`linkme`](https://docs.rs/linkme) distributed static slice behind a small attribute macro so `src/main.rs` only needs a single call:
 
 ```rust
+use config_overview;
+use email;
+use http_server;
+
 fn main()
 {
     config_overview::generate();

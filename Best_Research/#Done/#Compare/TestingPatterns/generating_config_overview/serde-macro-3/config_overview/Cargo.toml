@@ -2,9 +2,11 @@
 name = "config_overview"
 version = "0.1.0"
 edition = "2024"
+description = "Automatically generate JSON overviews of compile-time Rust configuration."
 
 [dependencies]
-config_overview_macros = { path = "macros" }
+config_overview_macros = { version = "0.1.0", path = "macros" }
 linkme = "0.3"
-serde = { workspace = true }
-serde_json = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+# preserve_order keeps the overview files in the same field order as each crate's _config.rs.
+serde_json = { version = "1", features = ["preserve_order"] }

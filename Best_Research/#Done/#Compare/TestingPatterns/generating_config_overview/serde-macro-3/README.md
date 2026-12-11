@@ -11,9 +11,14 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 ├── src/
 │   └── main.rs                 # Calls `config_overview::generate()`, constructs objects with `<crate>::CONFIG`, runs them
 ├── config_overview/
-│   ├── Cargo.toml
+│   ├── Cargo.toml              # Self-contained library crate (independent of workspace deps)
+│   ├── README.md               # Standalone quick-start and API documentation
 │   ├── docs/
-│   │   └── config_overview_reflection.md
+│   │   ├── config_overview_reflection.md
+│   │   └── validation.md
+│   ├── examples/
+│   │   ├── basic.rs
+│   │   └── nested.rs
 │   ├── macros/                 # Zero-dependency proc-macro crate providing `#[config_overview::register]`
 │   │   ├── Cargo.toml
 │   │   └── src/lib.rs
@@ -73,6 +78,10 @@ Nothing forces `values` or `flags`—a crate can keep its config flat (`http_ser
 Callers in `src/main.rs` simply call `config_overview::generate()` (which automatically discovers every registered config) and pass each crate's `CONFIG` when creating objects—no `mod` declarations, no `&`, and no manual overview lists required:
 
 ```rust
+use config_overview;
+use email;
+use http_server;
+
 fn main()
 {
     config_overview::generate();
