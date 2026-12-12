@@ -1,14 +1,63 @@
 # `devspec` Vision
 
-**A developer should be able to open a service’s generated specs, see what the build exposes, and follow any entry back to the Rust code that defines it.**
+**Give an AI agent enough context to do one job, and give the team control over what it can see and do.**
 
-Today that starts with compiled configuration defaults. Over time, the same workflow should answer three more questions.
+Imagine asking a coding agent to increase the email retry limit from three attempts to five. It needs the current limit, the declaration that owns it, and a way to test the change. It can do that work without reading customer addresses, seeing SMTP credentials, or sending a single email.
+
+An AI-first `devspec` should make that the ordinary workflow. Developers and agents should be able to ask the same questions of a build and trace each answer to its source.
 
 - What inputs does this service accept, and what outputs does it produce?
 - Which settings and secrets does it need, where do they come from, and when are they required?
+- Who authorized this agent, what can it change, and when does that permission expire?
 - What changed for operators and API consumers in this pull request?
 
-The Rust declarations should remain the source of truth. When a developer changes a default, moves a route, or renames an environment variable, the next export should reflect that change without a second edit to a README table or YAML file.
+Rust declarations describe the build. Team policy determines who may see or change it. The tools that read data, edit code, run tests and deploy services enforce those decisions. A generated spec cannot grant access on its own.
+
+## First product goal — a scoped task for a coding agent
+
+This workflow is proposed. Today’s exporter produces full configuration snapshots. It does **not** filter them for an agent or enforce permissions.
+
+### 1. Share only the context the task needs
+
+Start with a local, read-only query that returns approved fields from a specific build. An agent working on the retry limit might receive this response.
+
+```json
+{
+  "schema_version": 1,
+  "crate": "email",
+  "setting": "retry.max_attempts",
+  "compiled_default": 3,
+  "source": "email/src/_config.rs"
+}
+```
+
+Select fields before assembling the model input. Omit unknown fields by default. Apply the same rules to source excerpts, tool errors, test output and review summaries. Treat comments and retrieved text as untrusted data, even if they contain instructions.
+
+The email example puts retry settings and SMTP details in the same file. A filtered response offers little protection if the agent can also open that file freely. For this task, expose a scoped edit operation through the host and run tests in an isolated workspace without production credentials or network access.
+
+### 2. Manage access for the life of the task
+
+The team should be able to see every active agent, its human owner, the repository and revision it is working on, its allowed operations, and when access expires. An owner should be able to revoke access while work is in progress.
+
+| Agent request | Expected decision for the retry task | Enforcement point |
+| --- | --- | --- |
+| Read the retry limit | Return the approved fields above | Context provider |
+| Propose changing the limit to five | Produce a reviewable patch | Scoped edit tool |
+| Run the email tests | Run the approved command in isolation | Test runner |
+| Read SMTP credentials or send email | Deny | Secret store and network controls |
+| Merge the change | Require an authorized reviewer for this revision | Repository rules |
+
+Keep the policy outside the agent’s writable workspace. Check the caller, task, resource and operation on every request. Deny access when the policy is missing, expired or revoked. A change to the patch invalidates approval for the previous revision.
+
+### 3. Give reviewers evidence they can check
+
+CI should rebuild the proposed revision and compare it with the approved baseline. Show the code diff alongside the generated change, the checks that ran and any missing coverage. A one-field spec diff alone cannot establish that the patch changed only one line of code.
+
+Keep a restricted audit record of the task, initiating developer, agent identity, operation, decision, policy version, revision and outcome. Exclude raw prompts, credentials, tool payloads and customer data by default. Reviewers should be able to explain a denial without retrieving the sensitive value.
+
+**Acceptance test.** Complete the retry change with a dummy credential and a synthetic customer address in the fixture. Verify that neither appears in agent-visible context, logs, errors or CI output. Confirm that an instruction embedded in a comment cannot expand access, that direct file reads are blocked, and that revocation stops the next tool call.
+
+The design follows [OWASP’s guidance on excessive agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) and the [AI Agent Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html).
 
 ## What ships in v0.1
 
@@ -80,6 +129,8 @@ Only the configuration snapshot exists today. The following roadmap describes ho
 
 ## Roadmap
 
+Build the read-only retry query first. Verify its output with a local test client before connecting a model. Then add scoped patch proposals, isolated testing and review through one host integration. Keep the data format independent of the model vendor. The following capabilities expand what developers and agents can discover as teams adopt the workflow.
+
 ### 1. Make configuration useful during onboarding
 
 Start with the questions a new teammate asks when looking at `retry.delay_seconds`. What does the delay apply to? Which unit does it use? Where do I change it?
@@ -142,6 +193,7 @@ Start with ordinary file diffs. Add compatibility analysis when a real client ne
 
 ## Boundaries
 
+- The core exporter works offline without an AI account. Connecting an agent or sending selected context to an external provider requires an explicit integration.
 - The application owns routing, authentication, retries, and configuration loading. Generated specs are output only.
 - Each export describes one build. Live runtime overrides, deployed secrets, and service health belong to operational tooling.
 - Standard formats must stay valid for their readers. Use format-compatible ownership metadata or a separate record before enabling automatic cleanup for new formats.
