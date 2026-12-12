@@ -5,8 +5,10 @@ use std::path::PathBuf;
 // Macro suggestion (procedural macro): `#[derive(thiserror::Error)]` could generate the
 // `Display` and `std::error::Error` implementations below if this error enum grows larger.
 #[derive(Debug)]
-pub enum OverviewError
+pub enum Error
 {
+    /// More than one config was registered for the same crate (or two crates whose names
+    /// collide on case-insensitive filesystems).
     DuplicateCrateConfig
     {
         crate_name: String,
@@ -15,21 +17,28 @@ pub enum OverviewError
         second_source_file: String,
         second_module_path: String,
     },
+    /// A registered crate name was empty or contained characters outside ASCII
+    /// alphanumeric and `_`.
     InvalidCrateName
     {
         crate_name: String,
         source_file: String,
     },
+    /// A registered config failed to serialize to a JSON object (including `null`, scalars,
+    /// arrays, or structs defining reserved `_generated_by` / `_note` fields).
     SerializeFailed
     {
         crate_name: String,
         source_file: String,
         source: serde_json::Error,
     },
+    /// The target directory or an existing output filename belongs to an unrelated file
+    /// (missing the `devspec` generated marker) and was preserved untouched.
     UnrelatedFileConflict
     {
         path: PathBuf,
     },
+    /// A filesystem operation failed while checking, writing, or cleaning up overview files.
     Io
     {
         path: PathBuf,
@@ -37,7 +46,7 @@ pub enum OverviewError
     },
 }
 
-impl fmt::Display for OverviewError
+impl fmt::Display for Error
 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result
     {
@@ -100,7 +109,7 @@ impl fmt::Display for OverviewError
             {
                 return write!(
                     formatter,
-                    "refusing to overwrite unrelated file '{}' (missing config_overview generated marker)",
+                    "refusing to overwrite unrelated file '{}' (missing devspec generated marker)",
                     path.display(),
                 );
             }
@@ -112,7 +121,7 @@ impl fmt::Display for OverviewError
     }
 }
 
-impl std::error::Error for OverviewError
+impl std::error::Error for Error
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)>
     {

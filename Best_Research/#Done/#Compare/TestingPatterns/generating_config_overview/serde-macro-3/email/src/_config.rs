@@ -1,7 +1,10 @@
 // Config for the email crate.
 // Everything this crate can be tuned with lives in this file, nowhere else.
 
-#[config_overview::register]
+use devspec;
+use serde;
+
+#[devspec::config]
 pub const CONFIG: Config = Config {
     sender_address: "noreply@example.com",
     retry: Retry {

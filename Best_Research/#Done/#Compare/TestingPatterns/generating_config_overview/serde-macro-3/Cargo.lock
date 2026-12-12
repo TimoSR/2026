@@ -3,24 +3,24 @@
 version = 4
 
 [[package]]
-name = "config_overview"
+name = "devspec"
 version = "0.1.0"
 dependencies = [
- "config_overview_macros",
+ "devspec_macros",
  "linkme",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "config_overview_macros"
+name = "devspec_macros"
 version = "0.1.0"
 
 [[package]]
 name = "email"
 version = "0.1.0"
 dependencies = [
- "config_overview",
+ "devspec",
  "serde",
 ]
 
@@ -46,7 +46,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 name = "http_server"
 version = "0.1.0"
 dependencies = [
- "config_overview",
+ "devspec",
  "serde",
 ]
 
@@ -170,7 +170,7 @@ dependencies = [
 name = "testConfigProject"
 version = "0.1.0"
 dependencies = [
- "config_overview",
+ "devspec",
  "email",
  "http_server",
 ]

@@ -1,25 +1,28 @@
+//! Generates developer-facing specifications and readonly JSON snapshots of compile-time
+//! crate configurations directly from Rust code.
+//!
+//! 1. Annotate each crate's `pub const CONFIG` with [`#[devspec::config]`](config).
+//! 2. Call [`devspec::generate()`](generate) at startup to write `config/<crate>.json`
+//!    for every registered crate.
+
 mod error;
 mod filesystem;
 mod registry;
 mod writer;
 
-pub use config_overview_macros::register;
-pub use error::OverviewError;
-pub use registry::{RegisteredConfig, registered, to_json_value};
-pub use writer::{
-    GENERATED_MARKER_KEY, GENERATED_MARKER_VALUE, OVERVIEW_FOLDER_PATH, generate,
-    generate_entries_in_folder, generate_in_folder, try_generate,
-};
+pub use devspec_macros::config;
+pub use error::Error;
+pub use writer::{generate, generate_in_folder, try_generate};
 
 #[doc(hidden)]
 pub mod __private
 {
-    pub use crate::registry::REGISTRY;
+    pub use crate::registry::{REGISTRY, RegisteredConfig, to_json_value};
     pub use linkme;
     pub type SerializeResult = serde_json::Result<serde_json::Value>;
 }
 
-/// Compile-time doctests verifying valid and invalid `#[config_overview::register]` usage.
+/// Compile-time doctests verifying valid and invalid `#[devspec::config]` usage.
 ///
 /// Valid `const` usage compiles:
 /// ```no_run
@@ -28,7 +31,7 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub const CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
@@ -39,7 +42,7 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub static CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
@@ -50,13 +53,13 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register(unexpected)]
+/// #[devspec::config(unexpected)]
 /// pub const CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
 /// Applying the attribute to a struct fails to compile:
 /// ```compile_fail
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub struct Config {
 ///     pub port: u16,
 /// }
@@ -64,7 +67,7 @@ pub mod __private
 ///
 /// Applying the attribute to a function fails to compile:
 /// ```compile_fail
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub fn config() -> u16 {
 ///     8080
 /// }
@@ -72,7 +75,7 @@ pub mod __private
 ///
 /// Applying the attribute to a `const fn` fails to compile:
 /// ```compile_fail
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub const fn config() -> u16 {
 ///     8080
 /// }
@@ -85,7 +88,7 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub static mut CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
@@ -96,7 +99,7 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register]
+/// #[devspec::config]
 /// const _: Config = Config { port: 8080 };
 /// ```
 ///
@@ -106,9 +109,10 @@ pub mod __private
 ///     pub port: u16,
 /// }
 ///
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub const CONFIG: NotSerializable = NotSerializable { port: 8080 };
 /// ```
+#[cfg(doctest)]
 #[doc(hidden)]
 pub mod __macro_doctests
 {

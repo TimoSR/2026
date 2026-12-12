@@ -1,0 +1,13 @@
+[package]
+name = "devspec"
+version = "0.1.0"
+edition = "2024"
+description = "Generate developer-facing specifications and compiled config overviews directly from Rust code."
+license = "PolyForm-Noncommercial-1.0.0 OR PolyForm-Small-Business-1.0.0"
+
+[dependencies]
+devspec_macros = { version = "0.1.0", path = "macros" }
+linkme = "0.3"
+serde = { version = "1", features = ["derive"] }
+# preserve_order keeps generated JSON fields in the same order as each crate's _config.rs.
+serde_json = { version = "1", features = ["preserve_order"] }

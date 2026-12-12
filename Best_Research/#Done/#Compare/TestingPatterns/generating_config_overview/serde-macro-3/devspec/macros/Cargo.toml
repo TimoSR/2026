@@ -1,0 +1,9 @@
+[package]
+name = "devspec_macros"
+version = "0.1.0"
+edition = "2024"
+description = "Procedural macros for devspec."
+license = "PolyForm-Noncommercial-1.0.0 OR PolyForm-Small-Business-1.0.0"
+
+[lib]
+proc-macro = true

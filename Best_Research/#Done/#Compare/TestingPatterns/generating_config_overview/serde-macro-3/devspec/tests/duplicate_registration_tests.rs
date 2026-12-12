@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use config_overview::OverviewError;
+use devspec;
 
 static COLLISION_FOLDER_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -13,7 +13,7 @@ mod primary
         pub name: &'static str,
     }
 
-    #[config_overview::register]
+    #[devspec::config]
     pub const CONFIG: Config = Config { name: "primary" };
 }
 
@@ -25,7 +25,7 @@ mod secondary
         pub name: &'static str,
     }
 
-    #[config_overview::register]
+    #[devspec::config]
     pub const CONFIG: Config = Config { name: "secondary" };
 }
 
@@ -41,7 +41,7 @@ impl TempFolder
         let sequence = COLLISION_FOLDER_COUNTER.fetch_add(1, Ordering::Relaxed);
         let process_id = std::process::id();
         let path = std::env::temp_dir().join(format!(
-            "config_overview_collision_{name}_{process_id}_{sequence}"
+            "devspec_collision_{name}_{process_id}_{sequence}"
         ));
 
         return Self { path };
@@ -69,7 +69,7 @@ fn duplicate_register_attributes_in_same_crate_fail_explicitly()
         .to_str()
         .expect("temp path should be valid UTF-8");
 
-    let error = config_overview::generate_in_folder(folder_str)
+    let error = devspec::generate_in_folder(folder_str)
         .expect_err("registering two configs in the same crate must fail");
 
     let message = error.to_string();
@@ -80,7 +80,7 @@ fn duplicate_register_attributes_in_same_crate_fail_explicitly()
 
     match error
     {
-        OverviewError::DuplicateCrateConfig {
+        devspec::Error::DuplicateCrateConfig {
             crate_name,
             first_module_path,
             second_module_path,

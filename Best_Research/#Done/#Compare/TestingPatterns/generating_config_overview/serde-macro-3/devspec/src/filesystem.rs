@@ -4,7 +4,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::error::OverviewError;
+use crate::error::Error;
 use crate::writer::{GENERATED_MARKER_KEY, GENERATED_MARKER_VALUE, PlannedOverviewFile};
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -16,7 +16,7 @@ macro_rules! io_try {
             Ok(value) => value,
             Err(source) =>
             {
-                return Err(OverviewError::Io {
+                return Err(Error::Io {
                     path: PathBuf::from($path),
                     source,
                 });
@@ -28,7 +28,7 @@ macro_rules! io_try {
 pub(crate) fn check_for_unrelated_conflicts(
     folder: &Path,
     planned_files: &[PlannedOverviewFile],
-) -> Result<(), OverviewError>
+) -> Result<(), Error>
 {
     match std::fs::symlink_metadata(folder)
     {
@@ -36,7 +36,7 @@ pub(crate) fn check_for_unrelated_conflicts(
         {
             if !metadata.is_dir()
             {
-                return Err(OverviewError::UnrelatedFileConflict {
+                return Err(Error::UnrelatedFileConflict {
                     path: folder.to_path_buf(),
                 });
             }
@@ -44,7 +44,7 @@ pub(crate) fn check_for_unrelated_conflicts(
         Err(source) if source.kind() == ErrorKind::NotFound => return Ok(()),
         Err(source) =>
         {
-            return Err(OverviewError::Io {
+            return Err(Error::Io {
                 path: folder.to_path_buf(),
                 source,
             });
@@ -59,7 +59,7 @@ pub(crate) fn check_for_unrelated_conflicts(
             {
                 if !metadata.is_file() || !is_generated_overview_file(&planned.target_path)?
                 {
-                    return Err(OverviewError::UnrelatedFileConflict {
+                    return Err(Error::UnrelatedFileConflict {
                         path: planned.target_path.clone(),
                     });
                 }
@@ -67,7 +67,7 @@ pub(crate) fn check_for_unrelated_conflicts(
             Err(source) if source.kind() == ErrorKind::NotFound => continue,
             Err(source) =>
             {
-                return Err(OverviewError::Io {
+                return Err(Error::Io {
                     path: planned.target_path.clone(),
                     source,
                 });
@@ -78,7 +78,7 @@ pub(crate) fn check_for_unrelated_conflicts(
     return Ok(());
 }
 
-pub(crate) fn create_output_folder(folder: &Path) -> Result<(), OverviewError>
+pub(crate) fn create_output_folder(folder: &Path) -> Result<(), Error>
 {
     io_try!(std::fs::create_dir_all(folder), folder);
     return Ok(());
@@ -87,7 +87,7 @@ pub(crate) fn create_output_folder(folder: &Path) -> Result<(), OverviewError>
 pub(crate) fn write_file_atomically(
     folder: &Path,
     planned: &PlannedOverviewFile,
-) -> Result<(), OverviewError>
+) -> Result<(), Error>
 {
     let process_id = std::process::id();
     let (temp_path, mut temp_file) = loop
@@ -105,7 +105,7 @@ pub(crate) fn write_file_atomically(
             Err(source) if source.kind() == ErrorKind::AlreadyExists => continue,
             Err(source) =>
             {
-                return Err(OverviewError::Io {
+                return Err(Error::Io {
                     path: candidate_path,
                     source,
                 });
@@ -117,7 +117,7 @@ pub(crate) fn write_file_atomically(
     {
         drop(temp_file);
         let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
+        return Err(Error::Io {
             path: temp_path,
             source,
         });
@@ -127,7 +127,7 @@ pub(crate) fn write_file_atomically(
     {
         drop(temp_file);
         let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
+        return Err(Error::Io {
             path: temp_path,
             source,
         });
@@ -138,7 +138,7 @@ pub(crate) fn write_file_atomically(
     if let Err(source) = std::fs::rename(&temp_path, &planned.target_path)
     {
         let _ = std::fs::remove_file(&temp_path);
-        return Err(OverviewError::Io {
+        return Err(Error::Io {
             path: planned.target_path.clone(),
             source,
         });
@@ -150,7 +150,7 @@ pub(crate) fn write_file_atomically(
 pub(crate) fn remove_stale_generated_files(
     folder: &Path,
     written_file_names_lowercase: &HashSet<String>,
-) -> Result<(), OverviewError>
+) -> Result<(), Error>
 {
     let directory_entries = io_try!(std::fs::read_dir(folder), folder);
 
@@ -196,7 +196,7 @@ pub(crate) fn remove_stale_generated_files(
     return Ok(());
 }
 
-fn is_generated_overview_file(path: &Path) -> Result<bool, OverviewError>
+fn is_generated_overview_file(path: &Path) -> Result<bool, Error>
 {
     let bytes = io_try!(std::fs::read(path), path);
 

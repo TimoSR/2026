@@ -1,7 +1,7 @@
-use config_overview;
+use devspec;
 use serde;
 
-#[config_overview::register]
+#[devspec::config]
 pub const CONFIG: Config = Config {
     bind_address: "127.0.0.1",
     port: 8080,
@@ -41,7 +41,7 @@ impl Server
 
 fn main()
 {
-    config_overview::generate();
+    devspec::generate();
 
     let server = Server::new(CONFIG);
     server.start();

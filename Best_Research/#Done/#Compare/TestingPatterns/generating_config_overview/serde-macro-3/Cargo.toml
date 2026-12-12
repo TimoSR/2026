@@ -4,13 +4,13 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "config_overview", "config_overview/macros", "email", "http_server"]
-default-members = [".", "config_overview", "config_overview/macros", "email", "http_server"]
+members = [".", "devspec", "devspec/macros", "email", "http_server"]
+default-members = [".", "devspec", "devspec/macros", "email", "http_server"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 
 [dependencies]
-config_overview = { path = "config_overview" }
+devspec = { path = "devspec" }
 email = { path = "email" }
 http_server = { path = "http_server" }

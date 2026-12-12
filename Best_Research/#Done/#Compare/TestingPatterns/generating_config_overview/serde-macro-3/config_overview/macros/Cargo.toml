@@ -1,8 +1,0 @@
-[package]
-name = "config_overview_macros"
-version = "0.1.0"
-edition = "2024"
-description = "Procedural macros for config_overview."
-
-[lib]
-proc-macro = true

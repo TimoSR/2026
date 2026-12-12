@@ -1,6 +1,6 @@
 # testConfigProject
 
-A small Rust prototype of a per-module config pattern organized as workspace library crates: every module crate keeps its settings in plain structs inside its own `_config.rs`, annotates `CONFIG` with `#[config_overview::register]`, and at startup `config_overview::generate()` discovers every registered crate and writes a readonly JSON overview of all of them.
+A small Rust prototype of a per-module config pattern organized as workspace library crates: every module crate keeps its settings in plain structs inside its own `_config.rs`, annotates `CONFIG` with `#[devspec::config]`, and at startup `devspec::generate()` discovers every registered crate and writes a readonly JSON overview of all of them.
 
 ## Workspace layout
 
@@ -9,39 +9,44 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 ├── Cargo.toml                  # Root binary crate + Cargo workspace (`members` & `default-members`)
 ├── rustfmt.toml                # Allman brace formatting (`cargo +nightly fmt --all`)
 ├── src/
-│   └── main.rs                 # Calls `config_overview::generate()`, constructs objects with `<crate>::CONFIG`, runs them
-├── config_overview/
+│   └── main.rs                 # Calls `devspec::generate()`, constructs objects with `<crate>::CONFIG`, runs them
+├── devspec/
 │   ├── Cargo.toml              # Self-contained library crate (independent of workspace deps)
+│   ├── LICENSE                 # License choice notice & commercial licensing notice
+│   ├── LICENSE-NONCOMMERCIAL   # Unmodified PolyForm Noncommercial License 1.0.0
+│   ├── LICENSE-SMALL-BUSINESS  # Unmodified PolyForm Small Business License 1.0.0
 │   ├── README.md               # Standalone quick-start and API documentation
 │   ├── docs/
-│   │   ├── config_overview_reflection.md
-│   │   └── validation.md
+│   │   ├── devspec_reflection.md
+│   │   ├── licensing.md
+│   │   ├── validation.md
+│   │   └── vision.md
 │   ├── examples/
 │   │   ├── basic.rs
 │   │   └── nested.rs
-│   ├── macros/                 # Zero-dependency proc-macro crate providing `#[config_overview::register]`
+│   ├── macros/                 # Zero-dependency proc-macro crate providing `#[devspec::config]`
 │   │   ├── Cargo.toml
 │   │   └── src/lib.rs
 │   └── src/
 │       ├── lib.rs              # Pure table of contents, re-exports, and macro compile-fail doctests
-│       ├── error.rs            # Typed `OverviewError` variants for collisions, serialization, conflicts, I/O
-│       ├── registry.rs         # `linkme` distributed static slice + `config_overview::register_config!` macro
+│       ├── error.rs            # Typed `Error` variants for collisions, serialization, conflicts, I/O
+│       ├── registry.rs         # `linkme` distributed static slice for link-time discovery
 │       ├── writer.rs           # Validation, serialization, and orchestration
 │       ├── filesystem.rs       # Conflict detection, atomic temp-file writes, and marker-verified cleanup
 │       └── tests/              # Unit tests for collisions, serialization failures, conflicts, and cleanup
-│   └── tests/                  # Integration tests for `#[config_overview::register]` and duplicate detection
+│   └── tests/                  # Integration tests for `#[devspec::config]` and duplicate detection
 ├── http_server/
 │   ├── Cargo.toml
 │   └── src/
 │       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `Config`)
-│       ├── _config.rs          # Plain `Config` struct + `#[config_overview::register] pub const CONFIG`
+│       ├── _config.rs          # Plain `Config` struct + `#[devspec::config] pub const CONFIG`
 │       ├── server.rs           # `HttpServer` implementation
 │       └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 └── email/
     ├── Cargo.toml
     └── src/
         ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `Config`, `Retry`, `Flags`, SMTP types)
-        ├── _config.rs          # Plain `Config` + nested `Retry`/`Flags`/SMTP structs + `#[config_overview::register]`
+        ├── _config.rs          # Plain `Config` + nested `Retry`/`Flags`/SMTP structs + `#[devspec::config]`
         ├── service.rs          # `EmailService` implementation
         └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 ```
@@ -50,10 +55,10 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 
 ### Every module crate has a `_config.rs`
 
-Everything a crate can be tuned with lives in `<module>/src/_config.rs` as plain Rust structs and a `pub const CONFIG: Config` annotated with `#[config_overview::register]`:
+Everything a crate can be tuned with lives in `<module>/src/_config.rs` as plain Rust structs and a `pub const CONFIG: Config` annotated with `#[devspec::config]`:
 
 ```rust
-#[config_overview::register]
+#[devspec::config]
 pub const CONFIG: Config = Config {
     bind_address: "127.0.0.1",
     port: 8080,
@@ -75,16 +80,16 @@ pub struct Config
 
 Nothing forces `values` or `flags`—a crate can keep its config flat (`http_server/src/_config.rs`: `self.config.port`) or group related settings into its own nested structs (`email/src/_config.rs`: `self.config.retry.max_attempts`, `self.config.flags.enable_sending`).
 
-Callers in `src/main.rs` simply call `config_overview::generate()` (which automatically discovers every registered config) and pass each crate's `CONFIG` when creating objects—no `mod` declarations, no `&`, and no manual overview lists required:
+Callers in `src/main.rs` simply call `devspec::generate()` (which automatically discovers every registered config) and pass each crate's `CONFIG` when creating objects—no `mod` declarations, no `&`, and no manual overview lists required:
 
 ```rust
-use config_overview;
+use devspec;
 use email;
 use http_server;
 
 fn main()
 {
-    config_overview::generate();
+    devspec::generate();
 
     let mut server = http_server::Server::new(http_server::CONFIG);
     server.start();
@@ -119,11 +124,11 @@ config/
 
 Each file contains that crate's **compiled default** config fields (runtime overrides passed to constructors are not reflected). The files are output only: nothing reads them back, so editing them changes nothing. To change a setting, edit `<module>/src/_config.rs` and rebuild.
 
-The folder is regenerated on every run and is not committed. Every config is validated (one per crate) and serialized in memory before touching disk, each file is written atomically via a temporary file, and only stale `.json` files carrying the `"_generated_by": "config_overview"` marker are removed—unrelated files (even with conflicting filenames) are preserved and reported.
+The folder is regenerated on every run and is not committed. Every config is validated (one per crate) and serialized in memory before touching disk, each file is written atomically via a temporary file, and only stale `.json` files carrying the `"_generated_by": "devspec"` marker are removed—unrelated files (even with conflicting filenames) are preserved and reported.
 
-The overview is written by `generate_entries_in_folder` in `config_overview/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
+The overview is written by `generate_entries_in_folder` in `devspec/src/writer.rs`. `serde` turns the structs into JSON, so the overview always matches the config and a `_config.rs` contains no overview code.
 
-For a deep dive into how `#[config_overview::register]` and `config_overview::generate()` discover configs automatically via `linkme`, see [config_overview/docs/config_overview_reflection.md](config_overview/docs/config_overview_reflection.md).
+For a deep dive into how `#[devspec::config]` and `devspec::generate()` discover configs automatically via `linkme`, see [devspec/docs/devspec_reflection.md](devspec/docs/devspec_reflection.md).
 
 ### More complex values
 
@@ -133,15 +138,19 @@ Because `CONFIG` is `const`, fields use types such as `&'static str` and `&'stat
 
 ### Adding a module crate
 
-1. Create `<module>/Cargo.toml` depending on `config_overview = { path = "../config_overview" }` and `serde = { workspace = true }`, and add `<module>` to `[workspace]` (`members` and `default-members`) and `[dependencies]` in the root `Cargo.toml`.
-2. Create `<module>/src/_config.rs` with your plain `Config` struct(s) and `#[config_overview::register] pub const CONFIG: Config`—plus your implementation file and a thin `<module>/src/lib.rs` re-exporting `CONFIG`, `Config`, and your main type.
-3. Construct the module's object in `src/main.rs` with `<module>::CONFIG`. `config_overview::generate()` discovers it automatically.
+1. Create `<module>/Cargo.toml` depending on `devspec = { path = "../devspec" }` and `serde = { workspace = true }`, and add `<module>` to `[workspace]` (`members` and `default-members`) and `[dependencies]` in the root `Cargo.toml`.
+2. Create `<module>/src/_config.rs` with your plain `Config` struct(s) and `#[devspec::config] pub const CONFIG: Config`—plus your implementation file and a thin `<module>/src/lib.rs` re-exporting `CONFIG`, `Config`, and your main type.
+3. Construct the module's object in `src/main.rs` with `<module>::CONFIG`. `devspec::generate()` discovers it automatically.
 
 ### Things to know
 
 - **No secrets in `_config.rs`.** Everything in it is written to the overview folder in plain text. Store the name of an environment variable instead, as the email example does.
 - **No custom config DSL.** Every crate defines ordinary Rust structs—full `rustfmt`, `rust-analyzer`, floats, custom derives, and arbitrary nesting work out of the box.
-- **Upgrading from earlier overview files.** Generated files now include `"_generated_by": "config_overview"`. If your `config/` folder still contains legacy `.json` files generated before this marker was introduced, `config_overview` intentionally refuses to overwrite them (treating them as unrelated files rather than deleting them automatically). Inspect `config/` and manually remove only the legacy generated `.json` files you recognize (for example `rm config/http_server.json config/email.json`), leaving any unrelated files intact, then run the binary again to regenerate them with the marker.
+- **Upgrading from earlier overview files.** Generated files now include `"_generated_by": "devspec"`. If your `config/` folder still contains legacy `.json` files generated before this marker was introduced, `devspec` intentionally refuses to overwrite them (treating them as unrelated files rather than deleting them automatically). Inspect `config/` and manually remove only the legacy generated `.json` files you recognize (for example `rm config/http_server.json config/email.json`), leaving any unrelated files intact, then run the binary again to regenerate them with the marker.
+
+## License
+
+`devspec` and `devspec_macros` are source-available under `PolyForm-Noncommercial-1.0.0 OR PolyForm-Small-Business-1.0.0`. See the [license notice](devspec/LICENSE) for redistribution and text and data mining terms. For commercial or AI training uses requiring additional permission, contact [Timothy Stoltzner Rasmussen](mailto:Timothy.s.rasmussen@gmail.com).
 
 ## Running & testing
 

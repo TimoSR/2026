@@ -1,10 +1,10 @@
-use config_overview;
+use devspec;
 use email;
 use http_server;
 
 fn main()
 {
-    config_overview::generate();
+    devspec::generate();
 
     let mut server = http_server::Server::new(http_server::CONFIG);
     server.start();

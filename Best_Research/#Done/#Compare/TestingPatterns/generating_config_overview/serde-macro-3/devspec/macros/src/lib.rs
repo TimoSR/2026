@@ -1,20 +1,25 @@
 use proc_macro::{Delimiter, TokenStream, TokenTree};
 
-/// Registers a `const` or immutable `static` config item for automatic discovery
-/// by `config_overview::generate()`.
+/// Registers a `const` or immutable `static` config item for automatic link-time discovery
+/// by `devspec::generate()`.
+///
+/// Requirements:
+/// - Must be placed on a named, typed `const` or immutable `static` (takes no arguments).
+/// - The value's type must implement `serde::Serialize` and serialize to a JSON object.
+/// - Register at most one config per crate.
 ///
 /// Example:
 /// ```ignore
-/// #[config_overview::register]
+/// #[devspec::config]
 /// pub const CONFIG: Config = Config { ... };
 /// ```
 #[proc_macro_attribute]
-pub fn register(attr: TokenStream, item: TokenStream) -> TokenStream
+pub fn config(attr: TokenStream, item: TokenStream) -> TokenStream
 {
     if !attr.is_empty()
     {
         return compile_error(
-            "#[config_overview::register] does not take arguments; place it directly on `pub const CONFIG: Config = ...;`",
+            "#[devspec::config] does not take arguments; place it directly on `pub const CONFIG: Config = ...;`",
         );
     }
 
@@ -25,13 +30,28 @@ pub fn register(attr: TokenStream, item: TokenStream) -> TokenStream
         Err(message) => return compile_error(message),
     };
 
-    let registration_code = format!("::config_overview::register_config!({config_ident});");
+    let registration_code = format!(
+        "const _: () = {{\
+            fn __devspec_serialize_config() -> ::devspec::__private::SerializeResult\
+            {{\
+                return ::devspec::__private::to_json_value(&{config_ident});\
+            }}\
+            #[::devspec::__private::linkme::distributed_slice(::devspec::__private::REGISTRY)]\
+            #[linkme(crate = ::devspec::__private::linkme)]\
+            static __DEVSPEC_REGISTERED_CONFIG: ::devspec::__private::RegisteredConfig =\
+                ::devspec::__private::RegisteredConfig {{\
+                    module_path: module_path!(),\
+                    source_file: file!(),\
+                    serialize: __devspec_serialize_config,\
+                }};\
+        }};"
+    );
     let registration = match registration_code.parse::<TokenStream>()
     {
         Ok(stream) => stream,
         Err(_) =>
         {
-            return compile_error("failed to generate config_overview registration");
+            return compile_error("failed to generate devspec config registration");
         }
     };
 
@@ -141,7 +161,7 @@ fn parse_config_ident(tokens: &[HeaderToken]) -> Result<String, &'static str>
         _ =>
         {
             return Err(
-                "#[config_overview::register] must be applied to a `const` or immutable `static` item (for example `pub const CONFIG: Config = ...;`)",
+                "#[devspec::config] must be applied to a `const` or immutable `static` item (for example `pub const CONFIG: Config = ...;`)",
             );
         }
     };
@@ -151,19 +171,19 @@ fn parse_config_ident(tokens: &[HeaderToken]) -> Result<String, &'static str>
         Some(HeaderToken::Ident(name)) if name == "fn" || name == "unsafe" =>
         {
             return Err(
-                "#[config_overview::register] cannot be applied to a function; place it on a `const` or immutable `static` item",
+                "#[devspec::config] cannot be applied to a function; place it on a `const` or immutable `static` item",
             );
         }
         Some(HeaderToken::Ident(name)) if item_keyword == "static" && name == "mut" =>
         {
             return Err(
-                "#[config_overview::register] cannot be applied to a `static mut` item; use `const` or immutable `static`",
+                "#[devspec::config] cannot be applied to a `static mut` item; use `const` or immutable `static`",
             );
         }
         Some(HeaderToken::Ident(name)) if name == "_" =>
         {
             return Err(
-                "#[config_overview::register] requires a named `const` or `static` item (not `_`)",
+                "#[devspec::config] requires a named `const` or `static` item (not `_`)",
             );
         }
         Some(HeaderToken::Ident(name)) =>
@@ -174,7 +194,7 @@ fn parse_config_ident(tokens: &[HeaderToken]) -> Result<String, &'static str>
         _ =>
         {
             return Err(
-                "#[config_overview::register] must be applied to a `const` or immutable `static` item (for example `pub const CONFIG: Config = ...;`)",
+                "#[devspec::config] must be applied to a `const` or immutable `static` item (for example `pub const CONFIG: Config = ...;`)",
             );
         }
     };
@@ -185,7 +205,7 @@ fn parse_config_ident(tokens: &[HeaderToken]) -> Result<String, &'static str>
         _ =>
         {
             return Err(
-                "#[config_overview::register] must be applied to a typed `const` or `static` item (for example `pub const CONFIG: Config = ...;`)",
+                "#[devspec::config] must be applied to a typed `const` or `static` item (for example `pub const CONFIG: Config = ...;`)",
             );
         }
     }

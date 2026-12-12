@@ -1,7 +1,10 @@
 // Config for the http_server crate.
 // Everything this crate can be tuned with lives in this file, nowhere else.
 
-#[config_overview::register]
+use devspec;
+use serde;
+
+#[devspec::config]
 pub const CONFIG: Config = Config {
     bind_address: "127.0.0.1",
     port: 8080,

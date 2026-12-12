@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 
 use serde::ser::Error as _;
 
-use crate::error::OverviewError;
+use crate::error::Error;
 use crate::filesystem;
 use crate::registry::{RegisteredConfig, registered};
 
-pub const OVERVIEW_FOLDER_PATH: &str = "config";
-pub const GENERATED_MARKER_KEY: &str = "_generated_by";
-pub const GENERATED_MARKER_VALUE: &str = "config_overview";
+pub(crate) const OVERVIEW_FOLDER_PATH: &str = "config";
+pub(crate) const GENERATED_MARKER_KEY: &str = "_generated_by";
+pub(crate) const GENERATED_MARKER_VALUE: &str = "devspec";
 
 pub(crate) struct PlannedOverviewFile
 {
@@ -33,7 +33,18 @@ struct ModuleOverview
     config: serde_json::Value,
 }
 
-/// Generates overview JSON files for every registered config and logs the result.
+/// Writes readonly JSON snapshots of every registered crate's compiled default config
+/// into `config/` (`config/<crate>.json`) and prints the result.
+///
+/// Behavior:
+/// - Validates that at most one config is registered per crate (case-insensitively).
+/// - Serializes every config in memory before touching disk.
+/// - Atomically replaces previously generated overview files and removes stale ones.
+/// - Preserves unrelated files (and refuses to overwrite an unrelated file with the same name).
+/// - Never panics on failure: errors are printed to `stderr` so application startup continues.
+///
+/// Use [`try_generate()`] to handle errors yourself, or [`generate_in_folder()`] to write
+/// to a custom directory.
 pub fn generate()
 {
     match try_generate()
@@ -45,23 +56,39 @@ pub fn generate()
     }
 }
 
-/// Generates overview JSON files for every registered config in `OVERVIEW_FOLDER_PATH`.
-pub fn try_generate() -> Result<usize, OverviewError>
+/// Writes readonly JSON snapshots of every registered crate's compiled default config
+/// into `config/` (`config/<crate>.json`) without printing to `stdout`/`stderr`.
+///
+/// Returns `Ok(count)` with the number of module overview files written, or
+/// `Err(Error)` on crate-name collisions, serialization failures, unrelated-file
+/// conflicts, or filesystem I/O errors.
+///
+/// Use [`generate()`] for the default fire-and-forget startup call, or
+/// [`generate_in_folder()`] to choose a custom output directory.
+pub fn try_generate() -> Result<usize, Error>
 {
     return generate_in_folder(OVERVIEW_FOLDER_PATH);
 }
 
-/// Generates overview JSON files for every registered config in a custom folder path.
-pub fn generate_in_folder(folder_path: &str) -> Result<usize, OverviewError>
+/// Writes readonly JSON snapshots of every registered crate's compiled default config
+/// into `folder_path` (`<folder_path>/<crate>.json`).
+///
+/// All configs are validated and serialized in memory before touching disk, each file is
+/// replaced atomically via a temporary file, and only stale files carrying the
+/// `devspec` generated marker are removed—unrelated files are always preserved.
+///
+/// Returns `Ok(count)` with the number of module overview files written, or
+/// `Err(Error)` if validation, serialization, conflict detection, or I/O fails.
+pub fn generate_in_folder(folder_path: &str) -> Result<usize, Error>
 {
     return generate_entries_in_folder(folder_path, registered());
 }
 
 /// Validates, serializes, and atomically writes overview JSON files for a specific set of entries.
-pub fn generate_entries_in_folder(
+pub(crate) fn generate_entries_in_folder(
     folder_path: &str,
     entries: &[RegisteredConfig],
-) -> Result<usize, OverviewError>
+) -> Result<usize, Error>
 {
     let folder = Path::new(folder_path);
 
@@ -93,7 +120,7 @@ pub fn generate_entries_in_folder(
 
 fn validate_unique_entries<'entries>(
     entries: &'entries [RegisteredConfig],
-) -> Result<Vec<&'entries RegisteredConfig>, OverviewError>
+) -> Result<Vec<&'entries RegisteredConfig>, Error>
 {
     let mut sorted_entries: Vec<&'entries RegisteredConfig> = Vec::with_capacity(entries.len());
     for entry in entries
@@ -122,7 +149,7 @@ fn validate_unique_entries<'entries>(
         {
             if previous.module_name().eq_ignore_ascii_case(crate_name)
             {
-                return Err(OverviewError::DuplicateCrateConfig {
+                return Err(Error::DuplicateCrateConfig {
                     crate_name: previous.module_name().to_string(),
                     first_source_file: previous.source_file.to_string(),
                     first_module_path: previous.module_path.to_string(),
@@ -138,11 +165,11 @@ fn validate_unique_entries<'entries>(
     return Ok(sorted_entries);
 }
 
-fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), OverviewError>
+fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Error>
 {
     if crate_name.is_empty()
     {
-        return Err(OverviewError::InvalidCrateName {
+        return Err(Error::InvalidCrateName {
             crate_name: crate_name.to_string(),
             source_file: source_file.to_string(),
         });
@@ -152,7 +179,7 @@ fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Overvi
     {
         if !byte.is_ascii_alphanumeric() && byte != b'_'
         {
-            return Err(OverviewError::InvalidCrateName {
+            return Err(Error::InvalidCrateName {
                 crate_name: crate_name.to_string(),
                 source_file: source_file.to_string(),
             });
@@ -165,7 +192,7 @@ fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Overvi
 fn serialize_entries(
     folder: &Path,
     entries: &[&RegisteredConfig],
-) -> Result<Vec<PlannedOverviewFile>, OverviewError>
+) -> Result<Vec<PlannedOverviewFile>, Error>
 {
     let mut planned_files: Vec<PlannedOverviewFile> = Vec::with_capacity(entries.len());
 
@@ -177,7 +204,7 @@ fn serialize_entries(
             Ok(value) => value,
             Err(source) =>
             {
-                return Err(OverviewError::SerializeFailed {
+                return Err(Error::SerializeFailed {
                     crate_name: crate_name.to_string(),
                     source_file: entry.source_file.to_string(),
                     source,
@@ -191,7 +218,7 @@ fn serialize_entries(
             serde_json::Value::Object(fields) => fields,
             _ =>
             {
-                return Err(OverviewError::SerializeFailed {
+                return Err(Error::SerializeFailed {
                     crate_name: crate_name.to_string(),
                     source_file: entry.source_file.to_string(),
                     source: serde_json::Error::custom(
@@ -203,7 +230,7 @@ fn serialize_entries(
 
         if fields.contains_key(GENERATED_MARKER_KEY)
         {
-            return Err(OverviewError::SerializeFailed {
+            return Err(Error::SerializeFailed {
                 crate_name: crate_name.to_string(),
                 source_file: entry.source_file.to_string(),
                 source: serde_json::Error::custom(
@@ -214,7 +241,7 @@ fn serialize_entries(
 
         if fields.contains_key("_note")
         {
-            return Err(OverviewError::SerializeFailed {
+            return Err(Error::SerializeFailed {
                 crate_name: crate_name.to_string(),
                 source_file: entry.source_file.to_string(),
                 source: serde_json::Error::custom("config cannot define reserved field '_note'"),
@@ -235,7 +262,7 @@ fn serialize_entries(
             Ok(text) => text,
             Err(source) =>
             {
-                return Err(OverviewError::SerializeFailed {
+                return Err(Error::SerializeFailed {
                     crate_name: crate_name.to_string(),
                     source_file: entry.source_file.to_string(),
                     source,

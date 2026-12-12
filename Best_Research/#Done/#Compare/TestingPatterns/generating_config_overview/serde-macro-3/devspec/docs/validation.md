@@ -1,6 +1,6 @@
-# Validation & Production Readiness (`config_overview`)
+# Validation & Production Readiness (`devspec`)
 
-Summary of automated verification, release/LTO testing, and operating assumptions for `config_overview`.
+Summary of automated verification, release/LTO testing, and operating assumptions for `devspec`.
 
 ---
 
@@ -10,10 +10,10 @@ Verified in both debug and release profiles (`cargo test` and `cargo test --rele
 
 | Suite | Result |
 | :--- | :--- |
-| `config_overview` unit tests (`src/tests/overview_tests.rs`) | 15 passed |
-| `config_overview` integration tests (`tests/registration_tests.rs`, `tests/duplicate_registration_tests.rs`) | 2 passed |
-| `config_overview` doctests (valid `no_run` + invalid `compile_fail`) | 9 passed |
-| `config_overview_macros` unit tests (`macros/src/lib.rs`) | 8 passed |
+| `devspec` unit tests (`src/tests/overview_tests.rs`) | 15 passed |
+| `devspec` integration tests (`tests/registration_tests.rs`, `tests/duplicate_registration_tests.rs`) | 2 passed |
+| `devspec` doctests (valid `no_run` + invalid `compile_fail`) | 9 passed |
+| `devspec_macros` unit tests (`macros/src/lib.rs`) | 8 passed |
 | `email` unit tests (`email/src/tests/service_tests.rs`) | 3 passed |
 | `http_server` unit tests (`http_server/src/tests/server_tests.rs`) | 3 passed |
 | **Total** | **40 passed, 0 failed, 0 warnings** |
@@ -21,7 +21,7 @@ Verified in both debug and release profiles (`cargo test` and `cargo test --rele
 Additional invariants verified:
 
 - Zero `unsafe` code in the workspace (link-time slice assembly is delegated to `linkme`).
-- Caller-side API unchanged: `#[config_overview::register]` + `config_overview::generate()`.
+- Caller-side API unchanged: `#[devspec::config]` + `devspec::generate()`.
 
 ---
 
@@ -53,7 +53,7 @@ cargo build --release --locked
 
 ### Operating assumptions
 
-`config_overview` is designed around four assumptions:
+`devspec` is designed around four assumptions:
 
 - **Single writer:** One process owns the overview directory at a time.
 - **No secrets:** Configuration values in `_config.rs` are safe to expose in plaintext (store environment variable names rather than secret values).

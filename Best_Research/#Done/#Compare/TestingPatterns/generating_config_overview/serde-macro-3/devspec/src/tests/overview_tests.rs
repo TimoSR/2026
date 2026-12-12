@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{
-    GENERATED_MARKER_KEY, GENERATED_MARKER_VALUE, OverviewError, RegisteredConfig,
-    generate_entries_in_folder, to_json_value,
+use crate::Error;
+use crate::registry::{RegisteredConfig, to_json_value};
+use crate::writer::{
+    GENERATED_MARKER_KEY, GENERATED_MARKER_VALUE, generate_entries_in_folder,
 };
 
 static TEST_FOLDER_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -20,7 +21,7 @@ impl TempTestFolder
         let sequence = TEST_FOLDER_COUNTER.fetch_add(1, Ordering::Relaxed);
         let process_id = std::process::id();
         let path = std::env::temp_dir().join(format!(
-            "config_overview_test_{test_name}_{process_id}_{sequence}"
+            "devspec_test_{test_name}_{process_id}_{sequence}"
         ));
 
         return Self { path };
@@ -297,7 +298,7 @@ fn rejects_duplicate_crate_configs_with_both_source_paths()
 
     match error
     {
-        OverviewError::DuplicateCrateConfig {
+        Error::DuplicateCrateConfig {
             crate_name,
             first_source_file,
             second_source_file,
@@ -351,7 +352,7 @@ fn serialization_failure_leaves_existing_overview_files_untouched()
 
     match error
     {
-        OverviewError::SerializeFailed {
+        Error::SerializeFailed {
             crate_name,
             source_file,
             ..
@@ -467,7 +468,7 @@ fn preserves_unrelated_file_with_conflicting_filename_and_reports_conflict()
 
     match error
     {
-        OverviewError::UnrelatedFileConflict { path } =>
+        Error::UnrelatedFileConflict { path } =>
         {
             assert_eq!(path, conflicting_email_path);
         }
@@ -506,7 +507,7 @@ fn preserves_directory_with_conflicting_filename_and_reports_conflict()
 
     match error
     {
-        OverviewError::UnrelatedFileConflict { path } =>
+        Error::UnrelatedFileConflict { path } =>
         {
             assert_eq!(path, conflicting_dir);
         }
@@ -531,7 +532,7 @@ fn rejects_reserved_marker_field_in_config_struct()
 
     match error
     {
-        OverviewError::SerializeFailed { crate_name, .. } =>
+        Error::SerializeFailed { crate_name, .. } =>
         {
             assert_eq!(crate_name, "reserved_crate");
         }
@@ -556,7 +557,7 @@ fn rejects_non_object_root_config_before_touching_filesystem()
 
     match error
     {
-        OverviewError::SerializeFailed { crate_name, .. } =>
+        Error::SerializeFailed { crate_name, .. } =>
         {
             assert_eq!(crate_name, "scalar_crate");
         }
@@ -620,7 +621,7 @@ fn rejects_case_insensitive_crate_collisions_preserving_original_casing()
 
     match error
     {
-        OverviewError::DuplicateCrateConfig {
+        Error::DuplicateCrateConfig {
             crate_name,
             first_source_file,
             first_module_path,
@@ -701,7 +702,7 @@ fn rejects_null_root_config_before_touching_filesystem()
 
         match error
         {
-            OverviewError::SerializeFailed {
+            Error::SerializeFailed {
                 crate_name: failed_crate,
                 ..
             } =>
@@ -734,7 +735,7 @@ fn rejects_array_root_config_before_touching_filesystem()
     assert!(error.to_string().contains("JSON object"));
     match error
     {
-        OverviewError::SerializeFailed { crate_name, .. } =>
+        Error::SerializeFailed { crate_name, .. } =>
         {
             assert_eq!(crate_name, "array_crate");
         }
@@ -763,7 +764,7 @@ fn rejects_non_ascii_crate_name_before_touching_filesystem()
 
     match error
     {
-        OverviewError::InvalidCrateName {
+        Error::InvalidCrateName {
             crate_name,
             source_file,
         } =>

@@ -1,7 +1,7 @@
-use config_overview;
+use devspec;
 use serde;
 
-#[config_overview::register]
+#[devspec::config]
 pub const CONFIG: Config = Config {
     sender_address: "noreply@example.com",
     retry: Retry {
@@ -91,7 +91,7 @@ impl Mailer
 
 fn main()
 {
-    config_overview::generate();
+    devspec::generate();
 
     let mailer = Mailer::new(CONFIG);
     mailer.describe();

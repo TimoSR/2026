@@ -1,0 +1,49 @@
+# License Notice (`devspec`)
+
+`devspec` is source-available software offered under your choice of either of the
+following two public licenses, provided your use qualifies under the chosen license:
+
+1. **PolyForm Noncommercial License 1.0.0** (`SPDX: PolyForm-Noncommercial-1.0.0`)
+   - Full unmodified text: `LICENSE-NONCOMMERCIAL`
+   - URL: https://polyformproject.org/licenses/noncommercial/1.0.0
+
+2. **PolyForm Small Business License 1.0.0** (`SPDX: PolyForm-Small-Business-1.0.0`)
+   - Full unmodified text: `LICENSE-SMALL-BUSINESS`
+   - URL: https://polyformproject.org/licenses/small-business/1.0.0
+
+## Redistribution
+
+When distributing copies under a public license, provide the chosen terms
+or their URL and pass along the Required Notice below. See the Notices
+section of the chosen license for the full requirements.
+
+Required Notice: Copyright 2026 Timothy Stoltzner Rasmussen
+
+## Developer tools and AI training
+
+Neither public license is modified by this notice. For uses covered by the
+chosen license, the licensor imposes no extra conditions on AI-assisted
+development, local IDE indexing, automated review or documentation search.
+A provider that reuses the material for its own training must assess its
+own rights separately.
+
+## Text and data mining rights reservation
+
+The licensor expressly reserves text and data mining rights in the software
+and accompanying documentation under Article 4(3) of Directive (EU) 2019/790
+and applicable implementing laws to the extent those rights can be reserved.
+This includes mining for training datasets, model training, fine-tuning and
+distillation. This reservation does not narrow either public license or any
+separate agreement, or override applicable exceptions and limitations,
+including qualifying scientific research under Article 3.
+
+## Commercial licensing
+
+If your use requires permission beyond the public licenses and any existing
+agreement, obtain a separate paid agreement before proceeding. Assess
+commercial AI training and redistribution of datasets containing this
+software separately under the same rule.
+
+The licensor reserves all rights and remedies available under applicable law.
+
+Commercial and AI licensing inquiries: Timothy.s.rasmussen@gmail.com
