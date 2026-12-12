@@ -4,8 +4,8 @@
 
 Today that starts with compiled configuration defaults. Over time, the same workflow should answer three more questions.
 
-- What does this service accept and return over HTTP?
-- Which environment variables does it expect, and under what conditions?
+- What inputs does this service accept, and what outputs does it produce?
+- Which settings and secrets does it need, where do they come from, and when are they required?
 - What changed for operators and API consumers in this pull request?
 
 The Rust declarations should remain the source of truth. When a developer changes a default, moves a route, or renames an environment variable, the next export should reflect that change without a second edit to a README table or YAML file.
@@ -48,6 +48,14 @@ In a workspace, each library can keep its declaration in `_config.rs` and export
 | Tests and isolated exports | `devspec::generate_in_folder(path)` | Returns the same result for a caller-selected directory |
 
 Generation validates names, detects collisions, and serializes all configs before writing. It replaces each file atomically and uses the `"_generated_by": "devspec"` marker to identify files it owns. A disk failure can still leave a mix of old and new files. Give each executable its own output directory so one build’s cleanup cannot remove another build’s snapshots.
+
+## Read-only by default
+
+Generated specs describe the application. Editing a snapshot has no effect on a running service or its next startup. Regenerating the snapshot can replace those edits.
+
+In v0.1, **read-only** describes how the application uses the files. The exporter writes plaintext JSON with ordinary filesystem permissions and does not automatically redact sensitive fields. Keep secret values out of registered configs.
+
+The [email example](../examples/nested.rs) shows the distinction. A developer can see that the application expects `SMTP_PASSWORD`. An operator should be able to rotate that password without rebuilding the application or changing a single byte of the generated spec.
 
 ## Design principles
 
@@ -99,17 +107,17 @@ A return type such as `Result<UserResponse, ApiError>` alone cannot establish wh
 
 **First milestone.** Mount the example route under `/v1`, export it, and verify that the documented path, success body, and missing-user response match requests against the test router. Removing the route should remove it from the next export even if the handler still compiles.
 
-### 3. Show deployment requirements without collecting secrets
+### 3. Describe secret requirements and keep values private
 
-An environment inventory should distinguish required, optional, and conditional variables. Let the crate declare the purpose of a variable where it references the name. An arbitrary string that looks like an environment variable is insufficient evidence.
+Start with environment variables and extend the same model to mounted secret files and secret managers. Each crate should explicitly declare the purpose, source and conditions for a secret. The spec should include only metadata approved for its readers. A logical name may be enough when an internal storage path is sensitive.
 
 | Variable | Declared by | Required when | Example output |
 | --- | --- | --- | --- |
 | `SMTP_PASSWORD` | `email` | The selected SMTP server uses password authentication | `SMTP_PASSWORD=` |
 
-Generate a checklist or an optional `.env.example` with empty placeholders. Never read the process environment to populate it. The existing config exporter serializes values supplied by the application, so credentials must stay out of registered defaults.
+Generation should work without access to the secret store. It can produce a checklist or an optional `.env.example` with empty placeholders. The application resolves values at runtime. If a future tool lets operators supply or rotate a secret, it should send the value directly to the configured provider and leave the generated spec untouched.
 
-**First milestone.** Export the same example with the variable unset and with a dummy value set. Both outputs should be byte-for-byte identical and contain no credential value.
+**First milestone.** Export the same example with `SMTP_PASSWORD` unset, then with two different dummy values. All three snapshots should be byte-for-byte identical. Verify that neither dummy value appears in temporary files, logs, errors or CI diffs, including when generation fails.
 
 ### 4. Connect multiple crates and services
 
