@@ -22,8 +22,10 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 │   │   ├── validation.md
 │   │   └── vision.md
 │   ├── examples/
-│   │   ├── basic.rs
-│   │   └── nested.rs
+│   │   ├── basic.rs            # Level 1: flat unversioned config
+│   │   ├── nested.rs           # Level 2: nested structs, enums, Option, slices (unversioned)
+│   │   ├── versioned.rs        # Level 3: config versions (`v1` -> `v1.1` -> `v2`) in one JSON file
+│   │   └── advanced.rs         # Level 4: major/minor/patch (`v1`, `v2`, `v2.1.0`), runtime overrides, `try_generate()`
 │   ├── macros/                 # Zero-dependency proc-macro crate providing `#[devspec::config]`
 │   │   ├── Cargo.toml
 │   │   └── src/lib.rs
@@ -38,15 +40,15 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 ├── http_server/
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `Config`)
-│       ├── _config.rs          # Plain `Config` struct + `#[devspec::config] pub const CONFIG`
+│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `CONFIG_V1`, config types)
+│       ├── _config.rs          # Versioned `v1` + `v2` configs (`#[devspec::config(version = 1/2)]`)
 │       ├── server.rs           # `HttpServer` implementation
 │       └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 └── email/
     ├── Cargo.toml
     └── src/
-        ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `Config`, `Retry`, `Flags`, SMTP types)
-        ├── _config.rs          # Plain `Config` + nested `Retry`/`Flags`/SMTP structs + `#[devspec::config]`
+        ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `CONFIG_V1`, `CONFIG_V1_1`, config types)
+        ├── _config.rs          # Versioned `v1`, `v1.1`, `v2` configs (`#[devspec::config(version = ...)]`)
         ├── service.rs          # `EmailService` implementation
         └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 ```
@@ -100,15 +102,24 @@ fn main()
 }
 ```
 
+### Custom overrides
+
 Custom overrides (for tests or alternate setups) work with normal struct update syntax:
 
 ```rust
 let custom_config = http_server::Config {
-    port: 9090,
+    listener: http_server::Listener {
+        port: 9090,
+        ..http_server::CONFIG.listener
+    },
     ..http_server::CONFIG
 };
 let server = http_server::Server::new(custom_config);
 ```
+
+### Multiple config versions
+
+Annotate configs with `#[devspec::config(version = 1)]`, `#[devspec::config(version = 1.1)]`, `#[devspec::config(version = 2.1.0)]`, or quoted `#[devspec::config(version = "1.1")]` to keep multiple versions in the same `config/<crate>.json` wrapped under `"v1"`, `"v1.1"`, `"v2"`, … in ascending numeric order (`http_server` registers `v1`–`v2` and `email` registers `v1`, `v1.1`, `v2`). Unversioned `#[devspec::config]` crates remain flat at the JSON root.
 
 Each setting is named twice, once as a struct field and once with its value. The compiler rejects the build if the two do not match, so one cannot be forgotten.
 

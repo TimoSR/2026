@@ -1,3 +1,6 @@
+// Level 1 (Simplest): Single flat struct with an unversioned `#[devspec::config]`.
+// Generates a flat `config/basic.json` with no version wrapper.
+
 use devspec;
 use serde;
 

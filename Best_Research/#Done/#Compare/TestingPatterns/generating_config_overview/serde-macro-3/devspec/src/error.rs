@@ -7,8 +7,9 @@ use std::path::PathBuf;
 #[derive(Debug)]
 pub enum Error
 {
-    /// More than one config was registered for the same crate (or two crates whose names
-    /// collide on case-insensitive filesystems).
+    /// Multiple conflicting configs were registered for the same crate (for example two
+    /// unversioned configs, duplicate versions, mixing versioned and unversioned configs,
+    /// or two crates whose names collide on case-insensitive filesystems).
     DuplicateCrateConfig
     {
         crate_name: String,
@@ -25,7 +26,7 @@ pub enum Error
         source_file: String,
     },
     /// A registered config failed to serialize to a JSON object (including `null`, scalars,
-    /// arrays, or structs defining reserved `_generated_by` / `_note` fields).
+    /// arrays, or unversioned structs defining reserved `_generated_by` / `_note` fields).
     SerializeFailed
     {
         crate_name: String,

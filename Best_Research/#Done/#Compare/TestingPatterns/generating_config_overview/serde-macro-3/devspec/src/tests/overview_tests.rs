@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::Error;
-use crate::registry::{RegisteredConfig, to_json_value};
+use crate::registry::{ConfigVersion, RegisteredConfig, to_json_value};
 use crate::writer::{
     GENERATED_MARKER_KEY, GENERATED_MARKER_VALUE, generate_entries_in_folder,
 };
@@ -189,12 +189,14 @@ fn writes_overview_with_generated_marker_and_compiled_defaults_note()
         RegisteredConfig {
             module_path: "email::_config",
             source_file: "email/src/_config.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
         RegisteredConfig {
             module_path: "http_server::_config",
             source_file: "http_server/src/_config.rs",
-            serialize: serialize_http_v1,
+            version: None,
+        serialize: serialize_http_v1,
         },
     ];
 
@@ -247,11 +249,13 @@ fn replaces_existing_generated_file_atomically_without_leaving_temp_files()
     let v1 = [RegisteredConfig {
         module_path: "http_server::_config",
         source_file: "http_server/src/_config.rs",
+        version: None,
         serialize: serialize_http_v1,
     }];
     let v2 = [RegisteredConfig {
         module_path: "http_server::_config",
         source_file: "http_server/src/_config.rs",
+        version: None,
         serialize: serialize_http_v2,
     }];
 
@@ -279,12 +283,14 @@ fn rejects_duplicate_crate_configs_with_both_source_paths()
         RegisteredConfig {
             module_path: "email::secondary",
             source_file: "email/src/secondary.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
         RegisteredConfig {
             module_path: "email::primary",
             source_file: "email/src/primary.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
     ];
 
@@ -325,6 +331,7 @@ fn serialization_failure_leaves_existing_overview_files_untouched()
     let initial_entries = [RegisteredConfig {
         module_path: "http_server::_config",
         source_file: "http_server/src/_config.rs",
+        version: None,
         serialize: serialize_http_v1,
     }];
 
@@ -338,12 +345,14 @@ fn serialization_failure_leaves_existing_overview_files_untouched()
         RegisteredConfig {
             module_path: "http_server::_config",
             source_file: "http_server/src/_config.rs",
-            serialize: serialize_http_v2,
+            version: None,
+        serialize: serialize_http_v2,
         },
         RegisteredConfig {
             module_path: "broken_crate::_config",
             source_file: "broken_crate/src/_config.rs",
-            serialize: serialize_failing,
+            version: None,
+        serialize: serialize_failing,
         },
     ];
 
@@ -379,12 +388,14 @@ fn removes_only_stale_generated_files_and_preserves_unrelated_files()
         RegisteredConfig {
             module_path: "http_server::_config",
             source_file: "http_server/src/_config.rs",
-            serialize: serialize_http_v1,
+            version: None,
+        serialize: serialize_http_v1,
         },
         RegisteredConfig {
             module_path: "removed_module::_config",
             source_file: "removed_module/src/_config.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
     ];
 
@@ -403,6 +414,7 @@ fn removes_only_stale_generated_files_and_preserves_unrelated_files()
     let updated_entries = [RegisteredConfig {
         module_path: "http_server::_config",
         source_file: "http_server/src/_config.rs",
+        version: None,
         serialize: serialize_http_v2,
     }];
 
@@ -436,6 +448,7 @@ fn preserves_unrelated_file_with_conflicting_filename_and_reports_conflict()
     let initial_entries = [RegisteredConfig {
         module_path: "http_server::_config",
         source_file: "http_server/src/_config.rs",
+        version: None,
         serialize: serialize_http_v1,
     }];
 
@@ -454,12 +467,14 @@ fn preserves_unrelated_file_with_conflicting_filename_and_reports_conflict()
         RegisteredConfig {
             module_path: "http_server::_config",
             source_file: "http_server/src/_config.rs",
-            serialize: serialize_http_v2,
+            version: None,
+        serialize: serialize_http_v2,
         },
         RegisteredConfig {
             module_path: "email::_config",
             source_file: "email/src/_config.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
     ];
 
@@ -499,6 +514,7 @@ fn preserves_directory_with_conflicting_filename_and_reports_conflict()
     let entries = [RegisteredConfig {
         module_path: "email::_config",
         source_file: "email/src/_config.rs",
+        version: None,
         serialize: serialize_email,
     }];
 
@@ -524,6 +540,7 @@ fn rejects_reserved_marker_field_in_config_struct()
     let entries = [RegisteredConfig {
         module_path: "reserved_crate::_config",
         source_file: "reserved_crate/src/_config.rs",
+        version: None,
         serialize: serialize_reserved_field,
     }];
 
@@ -549,6 +566,7 @@ fn rejects_non_object_root_config_before_touching_filesystem()
     let entries = [RegisteredConfig {
         module_path: "scalar_crate::_config",
         source_file: "scalar_crate/src/_config.rs",
+        version: None,
         serialize: serialize_non_object,
     }];
 
@@ -574,6 +592,7 @@ fn empty_entries_removes_stale_generated_files_and_keeps_unrelated_files()
     let initial_entries = [RegisteredConfig {
         module_path: "old_crate::_config",
         source_file: "old_crate/src/_config.rs",
+        version: None,
         serialize: serialize_email,
     }];
 
@@ -601,12 +620,14 @@ fn rejects_case_insensitive_crate_collisions_preserving_original_casing()
         RegisteredConfig {
             module_path: "email::_config",
             source_file: "email/src/_config.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
         RegisteredConfig {
             module_path: "Email::_config",
             source_file: "Email/src/_config.rs",
-            serialize: serialize_email,
+            version: None,
+        serialize: serialize_email,
         },
     ];
 
@@ -648,6 +669,7 @@ fn preserves_original_capitalization_in_generated_filename()
     let entries = [RegisteredConfig {
         module_path: "EmailService::_config",
         source_file: "EmailService/src/_config.rs",
+        version: None,
         serialize: serialize_email,
     }];
 
@@ -691,6 +713,7 @@ fn rejects_null_root_config_before_touching_filesystem()
         let entries = [RegisteredConfig {
             module_path: crate_name,
             source_file: "null_crate/src/_config.rs",
+            version: None,
             serialize,
         }];
 
@@ -726,6 +749,7 @@ fn rejects_array_root_config_before_touching_filesystem()
     let entries = [RegisteredConfig {
         module_path: "array_crate::_config",
         source_file: "array_crate/src/_config.rs",
+        version: None,
         serialize: serialize_array,
     }];
 
@@ -752,6 +776,7 @@ fn rejects_non_ascii_crate_name_before_touching_filesystem()
     let entries = [RegisteredConfig {
         module_path: "Émail::_config",
         source_file: "Émail/src/_config.rs",
+        version: None,
         serialize: serialize_email,
     }];
 
@@ -773,6 +798,209 @@ fn rejects_non_ascii_crate_name_before_touching_filesystem()
             assert_eq!(source_file, "Émail/src/_config.rs");
         }
         other => panic!("expected InvalidCrateName, got: {other:?}"),
+    }
+
+    assert!(!folder.path.exists());
+}
+
+fn version_major(major: u32) -> ConfigVersion
+{
+    return ConfigVersion {
+        major,
+        minor: None,
+        patch: None,
+    };
+}
+
+fn version_minor(major: u32, minor: u32) -> ConfigVersion
+{
+    return ConfigVersion {
+        major,
+        minor: Some(minor),
+        patch: None,
+    };
+}
+
+fn version_patch(major: u32, minor: u32, patch: u32) -> ConfigVersion
+{
+    return ConfigVersion {
+        major,
+        minor: Some(minor),
+        patch: Some(patch),
+    };
+}
+
+#[test]
+fn groups_multiple_versions_under_v_keys_in_numeric_order()
+{
+    let folder = TempTestFolder::new("grouped_versions");
+    let entries = [
+        RegisteredConfig {
+            module_path: "http_server::_config_v10",
+            source_file: "http_server/src/_config.rs",
+            version: Some(version_major(10)),
+            serialize: serialize_http_v2,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v1_10",
+            source_file: "http_server/src/_config.rs",
+            version: Some(version_minor(1, 10)),
+            serialize: serialize_http_v2,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v1",
+            source_file: "http_server/src/_config.rs",
+            version: Some(version_major(1)),
+            serialize: serialize_http_v1,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v1_2_1",
+            source_file: "http_server/src/_config_v2.rs",
+            version: Some(version_patch(1, 2, 1)),
+            serialize: serialize_http_v2,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v1_1",
+            source_file: "http_server/src/_config.rs",
+            version: Some(version_minor(1, 1)),
+            serialize: serialize_http_v2,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v2",
+            source_file: "http_server/src/_config_v2.rs",
+            version: Some(version_major(2)),
+            serialize: serialize_http_v2,
+        },
+        RegisteredConfig {
+            module_path: "email::_config",
+            source_file: "email/src/_config.rs",
+            version: None,
+            serialize: serialize_email,
+        },
+    ];
+
+    let written_count = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect("overview generation should succeed");
+    assert_eq!(written_count, 2);
+
+    let http_json = read_json_object(&folder.file("http_server.json"));
+    let mut keys: Vec<&str> = Vec::with_capacity(http_json.len());
+    for key in http_json.keys()
+    {
+        keys.push(key.as_str());
+    }
+    assert_eq!(
+        keys,
+        vec![
+            "_generated_by",
+            "_note",
+            "v1",
+            "v1.1",
+            "v1.2.1",
+            "v1.10",
+            "v2",
+            "v10",
+        ],
+    );
+
+    let v1 = http_json
+        .get("v1")
+        .and_then(serde_json::Value::as_object)
+        .expect("v1 should be a JSON object");
+    assert_eq!(v1.get("port"), Some(&serde_json::Value::from(8080u64)));
+
+    let v1_1 = http_json
+        .get("v1.1")
+        .and_then(serde_json::Value::as_object)
+        .expect("v1.1 should be a JSON object");
+    assert_eq!(v1_1.get("port"), Some(&serde_json::Value::from(9090u64)));
+
+    let v1_2_1 = http_json
+        .get("v1.2.1")
+        .and_then(serde_json::Value::as_object)
+        .expect("v1.2.1 should be a JSON object");
+    assert_eq!(v1_2_1.get("port"), Some(&serde_json::Value::from(9090u64)));
+
+    let note = http_json
+        .get("_note")
+        .and_then(serde_json::Value::as_str)
+        .expect("_note should be a string");
+    assert!(note.contains("http_server/src/_config.rs, http_server/src/_config_v2.rs"));
+
+    // Unversioned crate stays flat at root.
+    let email_json = read_json_object(&folder.file("email.json"));
+    assert_eq!(
+        email_json.get("sender_address"),
+        Some(&serde_json::Value::String(
+            "noreply@example.com".to_string()
+        )),
+    );
+    assert_eq!(email_json.get("v1"), None);
+}
+
+#[test]
+fn rejects_duplicate_version_for_same_crate()
+{
+    let folder = TempTestFolder::new("duplicate_version");
+    let entries = [
+        RegisteredConfig {
+            module_path: "http_server::v1_first",
+            source_file: "http_server/src/v1_first.rs",
+            version: Some(version_minor(1, 1)),
+            serialize: serialize_http_v1,
+        },
+        RegisteredConfig {
+            module_path: "http_server::v1_second",
+            source_file: "http_server/src/v1_second.rs",
+            version: Some(version_minor(1, 1)),
+            serialize: serialize_http_v2,
+        },
+    ];
+
+    let error = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect_err("duplicate version for the same crate should fail");
+
+    match error
+    {
+        Error::DuplicateCrateConfig { crate_name, .. } =>
+        {
+            assert_eq!(crate_name, "http_server");
+        }
+        other => panic!("expected DuplicateCrateConfig, got: {other:?}"),
+    }
+
+    assert!(!folder.path.exists());
+}
+
+#[test]
+fn rejects_mixing_versioned_and_unversioned_configs_in_same_crate()
+{
+    let folder = TempTestFolder::new("mixed_versioned_unversioned");
+    let entries = [
+        RegisteredConfig {
+            module_path: "http_server::_config",
+            source_file: "http_server/src/_config.rs",
+            version: None,
+            serialize: serialize_http_v1,
+        },
+        RegisteredConfig {
+            module_path: "http_server::_config_v1",
+            source_file: "http_server/src/_config_v1.rs",
+            version: Some(version_major(1)),
+            serialize: serialize_http_v2,
+        },
+    ];
+
+    let error = generate_entries_in_folder(folder.path_str(), &entries)
+        .expect_err("mixing versioned and unversioned configs in one crate should fail");
+
+    match error
+    {
+        Error::DuplicateCrateConfig { crate_name, .. } =>
+        {
+            assert_eq!(crate_name, "http_server");
+        }
+        other => panic!("expected DuplicateCrateConfig, got: {other:?}"),
     }
 
     assert!(!folder.path.exists());

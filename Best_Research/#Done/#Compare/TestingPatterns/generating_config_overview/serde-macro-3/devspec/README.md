@@ -125,12 +125,45 @@ fn main()
 
 ## Running the examples
 
-```bash
-cargo run -p devspec --example basic
-cargo run -p devspec --example nested
+The examples progress from the simplest flat setup to a full multi-version configuration:
+
+| Example | What it demonstrates | Command |
+| :--- | :--- | :--- |
+| `basic` | Simplest flat struct, unversioned `#[devspec::config]` | `cargo run -p devspec --example basic` |
+| `nested` | Nested structs, enums, `Option`, slices, and env-var secret refs (unversioned) | `cargo run -p devspec --example nested` |
+| `versioned` | Evolving a config across `v1` -> `v1.1` -> `v2` in one JSON file | `cargo run -p devspec --example versioned` |
+| `advanced` | Major/minor/patch versions (`v1`, `v2`, `v2.1.0`), tagged enum payloads, multi-region brokers, circuit breaker, runtime overrides, and `try_generate()` | `cargo run -p devspec --example advanced` |
+
+Then inspect `config/basic.json`, `config/nested.json`, `config/versioned.json`, or `config/advanced.json`.
+
+---
+
+## Versioning configurations
+
+Pass `version = <major[.minor[.patch]]>` (bare or quoted, such as `version = 1`, `version = 1.1`, `version = 1.1.0`, or `version = "1.1"`) to store multiple config versions inside the same `config/<crate>.json` file wrapped under `"v1"`, `"v1.1"`, `"v2"`, … in ascending numeric order:
+
+```rust
+#[devspec::config(version = 1)]
+pub const CONFIG_V1: ConfigV1 = ConfigV1 { /* ... */ };
+
+#[devspec::config(version = 1.1)]
+pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 { /* ... */ };
+
+#[devspec::config(version = 2)]
+pub const CONFIG: Config = Config { /* ... */ };
 ```
 
-Then inspect `config/basic.json` and `config/nested.json`.
+```json
+{
+  "_generated_by": "devspec",
+  "_note": "Compiled default config from src/_config.rs. Runtime overrides are not shown; editing this file has no effect.",
+  "v1": { "...": "..." },
+  "v1.1": { "...": "..." },
+  "v2": { "...": "..." }
+}
+```
+
+A crate can register either one unversioned `#[devspec::config]` (flat JSON) or multiple configs with distinct version values. Duplicate versions or mixing versioned and unversioned configs in the same crate fail explicitly before touching disk.
 
 ---
 
@@ -138,7 +171,7 @@ Then inspect `config/basic.json` and `config/nested.json`.
 
 | Item | Purpose |
 | :--- | :--- |
-| `#[devspec::config]` | Attribute macro on `pub const CONFIG` (or immutable `static`) for link-time discovery via `linkme`. |
+| `#[devspec::config]` / `#[devspec::config(version = N)]` | Attribute macro on `pub const CONFIG` (or immutable `static`) for link-time discovery via `linkme`, with optional numeric versioning (`"v1"`, `"v2"`, …). |
 | `devspec::generate()` | Writes `config/<crate>.json` for every registered crate and logs success or error gracefully. |
 | `devspec::try_generate()` | Returns `Result<usize, Error>` for explicit error handling. |
 | `devspec::generate_in_folder(path)` | Writes overview files to a custom directory. |
@@ -148,7 +181,7 @@ Then inspect `config/basic.json` and `config/nested.json`.
 
 ## Guarantees & caveats
 
-- **One config per crate (case-insensitive):** Duplicate crate registrations or case-only collisions fail explicitly with both conflicting source paths before touching disk. Crate names must use ASCII alphanumeric characters and `_`.
+- **Unique crate/version registrations (case-insensitive):** Each crate registers either one unversioned config or distinct `version = N` configs. Duplicate registrations, mixed versioned/unversioned configs in one crate, or case-only crate collisions fail explicitly with both conflicting source paths before touching disk. Crate names must use ASCII alphanumeric characters and `_`.
 - **Serialize before touching disk:** Every config is validated as a JSON object (rejecting `null`, scalars, arrays, and reserved `_generated_by`/`_note` fields) and serialized in memory first.
 - **Atomic writes & unrelated-file protection:** Files are written via temporary files and atomic renames. Stale `.json` files are removed **only** when they carry `"_generated_by": "devspec"`. Unrelated files (even with conflicting filenames) are preserved and reported.
 - **Compiled defaults only:** Generated files reflect compiled `CONFIG` defaults, not runtime overrides passed to constructors.

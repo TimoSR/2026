@@ -1,3 +1,7 @@
+// Level 2 (Intermediate): Rich Rust types — nested structs, enums, `Option`, slices,
+// and secret environment-variable references — still as a single unversioned config.
+// Generates a flat-root `config/nested.json`.
+
 use devspec;
 use serde;
 

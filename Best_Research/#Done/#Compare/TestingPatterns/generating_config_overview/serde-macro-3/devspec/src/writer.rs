@@ -33,6 +33,12 @@ struct ModuleOverview
     config: serde_json::Value,
 }
 
+struct CrateConfigGroup<'entries>
+{
+    crate_name: &'entries str,
+    entries: Vec<&'entries RegisteredConfig>,
+}
+
 /// Writes readonly JSON snapshots of every registered crate's compiled default config
 /// into `config/` (`config/<crate>.json`) and prints the result.
 ///
@@ -92,11 +98,12 @@ pub(crate) fn generate_entries_in_folder(
 {
     let folder = Path::new(folder_path);
 
-    // Phase 1: Sort deterministically and enforce one registered config per crate (case-insensitively).
-    let validated_entries = validate_unique_entries(entries)?;
+    // Phase 1: Sort deterministically and group entries by crate, enforcing either one
+    // unversioned config or distinct versioned configs per crate (case-insensitively).
+    let validated_groups = validate_and_group_entries(entries)?;
 
     // Phase 2: Serialize every config in memory before touching the filesystem.
-    let planned_files = serialize_entries(folder, &validated_entries)?;
+    let planned_files = serialize_groups(folder, &validated_groups)?;
 
     // Phase 3: Ensure the target path is safe and no target filename collides with an unrelated file.
     filesystem::check_for_unrelated_conflicts(folder, &planned_files)?;
@@ -118,9 +125,9 @@ pub(crate) fn generate_entries_in_folder(
     return Ok(planned_files.len());
 }
 
-fn validate_unique_entries<'entries>(
+fn validate_and_group_entries<'entries>(
     entries: &'entries [RegisteredConfig],
-) -> Result<Vec<&'entries RegisteredConfig>, Error>
+) -> Result<Vec<CrateConfigGroup<'entries>>, Error>
 {
     let mut sorted_entries: Vec<&'entries RegisteredConfig> = Vec::with_capacity(entries.len());
     for entry in entries
@@ -129,40 +136,70 @@ fn validate_unique_entries<'entries>(
     }
 
     // Sort by normalized lowercase crate name first so case-only collisions (e.g. `Email` vs `email`)
-    // are always adjacent while preserving each crate's original capitalization.
+    // and multiple versions of the same crate are always adjacent.
+    // Within a crate, sort by numeric version so `v1`, `v2`, ..., `v10` stay in numeric order.
     sorted_entries.sort_by_cached_key(|entry| {
         return (
             entry.module_name().to_ascii_lowercase(),
+            entry.version,
             entry.module_name(),
             entry.source_file,
             entry.module_path,
         );
     });
 
-    let mut previous_entry: Option<&'entries RegisteredConfig> = None;
-    for entry in &sorted_entries
+    let mut groups: Vec<CrateConfigGroup<'entries>> = Vec::new();
+
+    for entry in sorted_entries
     {
         let crate_name = entry.module_name();
         validate_crate_name(crate_name, entry.source_file)?;
 
-        if let Some(previous) = previous_entry
+        let matches_current_group = match groups.last()
         {
-            if previous.module_name().eq_ignore_ascii_case(crate_name)
-            {
-                return Err(Error::DuplicateCrateConfig {
-                    crate_name: previous.module_name().to_string(),
-                    first_source_file: previous.source_file.to_string(),
-                    first_module_path: previous.module_path.to_string(),
-                    second_source_file: entry.source_file.to_string(),
-                    second_module_path: entry.module_path.to_string(),
-                });
-            }
+            Some(group) => group.crate_name.eq_ignore_ascii_case(crate_name),
+            None => false,
+        };
+
+        if !matches_current_group
+        {
+            groups.push(CrateConfigGroup {
+                crate_name,
+                entries: vec![entry],
+            });
+            continue;
         }
 
-        previous_entry = Some(*entry);
+        let current_group = match groups.last_mut()
+        {
+            Some(group) => group,
+            None => continue,
+        };
+        let previous = current_group.entries[current_group.entries.len() - 1];
+
+        let has_case_mismatch = previous.module_name() != crate_name;
+        let has_version_conflict = match (previous.version, entry.version)
+        {
+            (Some(previous_version), Some(current_version)) => previous_version == current_version,
+            // Reject duplicate unversioned configs or mixing unversioned + versioned in one crate.
+            _ => true,
+        };
+
+        if has_case_mismatch || has_version_conflict
+        {
+            return Err(Error::DuplicateCrateConfig {
+                crate_name: previous.module_name().to_string(),
+                first_source_file: previous.source_file.to_string(),
+                first_module_path: previous.module_path.to_string(),
+                second_source_file: entry.source_file.to_string(),
+                second_module_path: entry.module_path.to_string(),
+            });
+        }
+
+        current_group.entries.push(entry);
     }
 
-    return Ok(sorted_entries);
+    return Ok(groups);
 }
 
 fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Error>
@@ -189,70 +226,74 @@ fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Error>
     return Ok(());
 }
 
-fn serialize_entries(
+fn serialize_groups(
     folder: &Path,
-    entries: &[&RegisteredConfig],
+    groups: &[CrateConfigGroup<'_>],
 ) -> Result<Vec<PlannedOverviewFile>, Error>
 {
-    let mut planned_files: Vec<PlannedOverviewFile> = Vec::with_capacity(entries.len());
+    let mut planned_files: Vec<PlannedOverviewFile> = Vec::with_capacity(groups.len());
 
-    for entry in entries
+    for group in groups
     {
-        let crate_name = entry.module_name();
-        let config = match (entry.serialize)()
+        let crate_name = group.crate_name;
+        let is_versioned = group.entries[0].version.is_some();
+
+        let config = if is_versioned
         {
-            Ok(value) => value,
-            Err(source) =>
+            let mut versioned_map: serde_json::Map<String, serde_json::Value> =
+                serde_json::Map::with_capacity(group.entries.len());
+
+            for entry in &group.entries
             {
-                return Err(Error::SerializeFailed {
-                    crate_name: crate_name.to_string(),
-                    source_file: entry.source_file.to_string(),
-                    source,
-                });
+                let version = match entry.version
+                {
+                    Some(value) => value,
+                    None => continue,
+                };
+                let value = serialize_entry_object(crate_name, entry)?;
+                versioned_map.insert(version.json_key(), value);
             }
+
+            serde_json::Value::Object(versioned_map)
+        }
+        else
+        {
+            let entry = group.entries[0];
+            let value = serialize_entry_object(crate_name, entry)?;
+
+            if let serde_json::Value::Object(fields) = &value
+            {
+                if fields.contains_key(GENERATED_MARKER_KEY)
+                {
+                    return Err(Error::SerializeFailed {
+                        crate_name: crate_name.to_string(),
+                        source_file: entry.source_file.to_string(),
+                        source: serde_json::Error::custom(
+                            "config cannot define reserved field '_generated_by'",
+                        ),
+                    });
+                }
+
+                if fields.contains_key("_note")
+                {
+                    return Err(Error::SerializeFailed {
+                        crate_name: crate_name.to_string(),
+                        source_file: entry.source_file.to_string(),
+                        source: serde_json::Error::custom(
+                            "config cannot define reserved field '_note'",
+                        ),
+                    });
+                }
+            }
+
+            value
         };
 
-        // Explicitly require a JSON object root (Serde's `#[serde(flatten)]` otherwise silently accepts `null`).
-        let fields = match &config
-        {
-            serde_json::Value::Object(fields) => fields,
-            _ =>
-            {
-                return Err(Error::SerializeFailed {
-                    crate_name: crate_name.to_string(),
-                    source_file: entry.source_file.to_string(),
-                    source: serde_json::Error::custom(
-                        "config root must serialize to a JSON object",
-                    ),
-                });
-            }
-        };
-
-        if fields.contains_key(GENERATED_MARKER_KEY)
-        {
-            return Err(Error::SerializeFailed {
-                crate_name: crate_name.to_string(),
-                source_file: entry.source_file.to_string(),
-                source: serde_json::Error::custom(
-                    "config cannot define reserved field '_generated_by'",
-                ),
-            });
-        }
-
-        if fields.contains_key("_note")
-        {
-            return Err(Error::SerializeFailed {
-                crate_name: crate_name.to_string(),
-                source_file: entry.source_file.to_string(),
-                source: serde_json::Error::custom("config cannot define reserved field '_note'"),
-            });
-        }
-
+        let source_summary = format_source_files(&group.entries);
         let overview = ModuleOverview {
             _generated_by: GENERATED_MARKER_VALUE,
             _note: format!(
-                "Compiled default config from {}. Runtime overrides are not shown; editing this file has no effect.",
-                entry.source_file,
+                "Compiled default config from {source_summary}. Runtime overrides are not shown; editing this file has no effect.",
             ),
             config,
         };
@@ -264,7 +305,7 @@ fn serialize_entries(
             {
                 return Err(Error::SerializeFailed {
                     crate_name: crate_name.to_string(),
-                    source_file: entry.source_file.to_string(),
+                    source_file: group.entries[0].source_file.to_string(),
                     source,
                 });
             }
@@ -282,4 +323,51 @@ fn serialize_entries(
     }
 
     return Ok(planned_files);
+}
+
+fn serialize_entry_object(
+    crate_name: &str,
+    entry: &RegisteredConfig,
+) -> Result<serde_json::Value, Error>
+{
+    let value = match (entry.serialize)()
+    {
+        Ok(value) => value,
+        Err(source) =>
+        {
+            return Err(Error::SerializeFailed {
+                crate_name: crate_name.to_string(),
+                source_file: entry.source_file.to_string(),
+                source,
+            });
+        }
+    };
+
+    // Explicitly require a JSON object root (Serde's `#[serde(flatten)]` otherwise silently accepts `null`).
+    if !matches!(value, serde_json::Value::Object(_))
+    {
+        return Err(Error::SerializeFailed {
+            crate_name: crate_name.to_string(),
+            source_file: entry.source_file.to_string(),
+            source: serde_json::Error::custom("config root must serialize to a JSON object"),
+        });
+    }
+
+    return Ok(value);
+}
+
+fn format_source_files(entries: &[&RegisteredConfig]) -> String
+{
+    let mut unique_sources: Vec<String> = Vec::with_capacity(entries.len());
+
+    for entry in entries
+    {
+        let normalized = entry.source_file.replace('\\', "/");
+        if !unique_sources.contains(&normalized)
+        {
+            unique_sources.push(normalized);
+        }
+    }
+
+    return unique_sources.join(", ");
 }

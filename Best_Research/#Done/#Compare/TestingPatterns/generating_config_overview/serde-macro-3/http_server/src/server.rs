@@ -1,4 +1,4 @@
-use crate::_config::Config;
+use crate::_config::{Config, TlsVersion};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ServerState
@@ -43,19 +43,30 @@ impl HttpServer
 
         self.state = ServerState::Running;
 
+        let transport = match self.config.tls
+        {
+            Some(tls) => match tls.minimum_protocol
+            {
+                TlsVersion::Tls12 => "HTTPS (TLS 1.2+)",
+                TlsVersion::Tls13 => "HTTPS (TLS 1.3)",
+            },
+            None => "HTTP",
+        };
+
         println!(
-            "http_server: listening on {}:{} (timeout {}s)",
-            self.config.bind_address,
-            self.config.port,
-            self.config.request_timeout_seconds,
+            "http_server: listening on {}:{} via {transport} (timeout {}s, max {} conns)",
+            self.config.listener.bind_address,
+            self.config.listener.port,
+            self.config.limits.request_timeout_seconds,
+            self.config.listener.max_connections,
         );
 
-        if self.config.enable_request_logging
+        if self.config.flags.enable_request_logging
         {
             println!("http_server: request logging is on");
         }
 
-        if self.config.enable_compression
+        if self.config.flags.enable_compression
         {
             println!("http_server: compression is on");
         }
@@ -69,7 +80,10 @@ impl HttpServer
         }
 
         self.state = ServerState::Idle;
-        println!("http_server: stopped.");
+        println!(
+            "http_server: stopped (grace period {}s).",
+            self.config.limits.shutdown_grace_seconds,
+        );
     }
 }
 

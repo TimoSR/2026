@@ -17,7 +17,7 @@ pub use writer::{generate, generate_in_folder, try_generate};
 #[doc(hidden)]
 pub mod __private
 {
-    pub use crate::registry::{REGISTRY, RegisteredConfig, to_json_value};
+    pub use crate::registry::{ConfigVersion, REGISTRY, RegisteredConfig, to_json_value};
     pub use linkme;
     pub type SerializeResult = serde_json::Result<serde_json::Value>;
 }
@@ -46,7 +46,27 @@ pub mod __private
 /// pub static CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
-/// Passing arguments to the attribute fails to compile:
+/// Valid versioned `const` usage compiles (major, major.minor, major.minor.patch, and quoted):
+/// ```no_run
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(version = 1)]
+/// pub const CONFIG_V1: Config = Config { port: 8080 };
+///
+/// #[devspec::config(version = 1.1)]
+/// pub const CONFIG_V1_1: Config = Config { port: 8081 };
+///
+/// #[devspec::config(version = 1.1.0)]
+/// pub const CONFIG_V1_1_0: Config = Config { port: 8082 };
+///
+/// #[devspec::config(version = "2.0")]
+/// pub const CONFIG_V2_0: Config = Config { port: 8443 };
+/// ```
+///
+/// Passing unknown arguments to the attribute fails to compile:
 /// ```compile_fail
 /// #[derive(serde::Serialize)]
 /// pub struct Config {
@@ -54,6 +74,39 @@ pub mod __private
 /// }
 ///
 /// #[devspec::config(unexpected)]
+/// pub const CONFIG: Config = Config { port: 8080 };
+/// ```
+///
+/// Passing version = 0 fails to compile:
+/// ```compile_fail
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(version = 0)]
+/// pub const CONFIG: Config = Config { port: 8080 };
+/// ```
+///
+/// Passing a non-numeric version string fails to compile:
+/// ```compile_fail
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(version = "v1.1")]
+/// pub const CONFIG: Config = Config { port: 8080 };
+/// ```
+///
+/// Passing leading zeros in a version component fails to compile:
+/// ```compile_fail
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(version = 1.01)]
 /// pub const CONFIG: Config = Config { port: 8080 };
 /// ```
 ///
