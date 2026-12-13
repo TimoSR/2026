@@ -24,8 +24,8 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 │   ├── examples/
 │   │   ├── basic.rs            # Level 1: flat unversioned config
 │   │   ├── nested.rs           # Level 2: nested structs, enums, Option, slices (unversioned)
-│   │   ├── versioned.rs        # Level 3: config versions (`v1` -> `v1.1` -> `v2`) in one JSON file
-│   │   └── advanced.rs         # Level 4: major/minor/patch (`v1`, `v2`, `v2.1.0`), runtime overrides, `try_generate()`
+│   │   ├── versioned.rs        # Level 3: same Config struct across `v1`, `v1.1`, `v1.2` (`dev`, `test`, `prod`)
+│   │   └── advanced.rs         # Level 4: shared layout (`v1`–`v1.2`), breaking `v2` (`dev`/`staging`/`prod`), `try_generate()`
 │   ├── macros/                 # Zero-dependency proc-macro crate providing `#[devspec::config]`
 │   │   ├── Cargo.toml
 │   │   └── src/lib.rs
@@ -40,15 +40,15 @@ A small Rust prototype of a per-module config pattern organized as workspace lib
 ├── http_server/
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `CONFIG_V1`, config types)
-│       ├── _config.rs          # Versioned `v1` + `v2` configs (`#[devspec::config(version = 1/2)]`)
+│       ├── lib.rs              # Pure table of contents + re-exports (`Server`, `CONFIG`, `CONFIG_V1`, `CONFIG_V1_1`, config types)
+│       ├── _config.rs          # Shared `Config` struct across `v1`, `v1.1`, `v1.2` (`#[devspec::config(version = ...)]`)
 │       ├── server.rs           # `HttpServer` implementation
 │       └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 └── email/
     ├── Cargo.toml
     └── src/
         ├── lib.rs              # Pure table of contents + re-exports (`Service`, `CONFIG`, `CONFIG_V1`, `CONFIG_V1_1`, config types)
-        ├── _config.rs          # Versioned `v1`, `v1.1`, `v2` configs (`#[devspec::config(version = ...)]`)
+        ├── _config.rs          # Shared `Config` struct across `v1`, `v1.1`, `v1.2` (`#[devspec::config(version = ...)]`)
         ├── service.rs          # `EmailService` implementation
         └── tests/              # Unit tests (`#[cfg(test)] mod tests;`)
 ```
@@ -108,18 +108,15 @@ Custom overrides (for tests or alternate setups) work with normal struct update 
 
 ```rust
 let custom_config = http_server::Config {
-    listener: http_server::Listener {
-        port: 9090,
-        ..http_server::CONFIG.listener
-    },
+    port: 9090,
     ..http_server::CONFIG
 };
 let server = http_server::Server::new(custom_config);
 ```
 
-### Multiple config versions
+### Multiple config versions & environments
 
-Annotate configs with `#[devspec::config(version = 1)]`, `#[devspec::config(version = 1.1)]`, `#[devspec::config(version = 2.1.0)]`, or quoted `#[devspec::config(version = "1.1")]` to keep multiple versions in the same `config/<crate>.json` wrapped under `"v1"`, `"v1.1"`, `"v2"`, … in ascending numeric order (`http_server` registers `v1`–`v2` and `email` registers `v1`, `v1.1`, `v2`). Unversioned `#[devspec::config]` crates remain flat at the JSON root.
+Annotate configs with `#[devspec::config(env = dev, version = 1.2)]` / `env = test` / `env = prod` (or `version` / `env` alone) to keep multiple environments and versions in the same `config/<crate>.json` nested as `env -> version` (sorted in lifecycle order `local` -> `dev` -> `test` -> `qa` -> `staging` -> `prod`, then numerically by version inside each environment). Versions and environments can share the same `Config` struct (updating values with `..CONFIG_DEV_V1` or populating optional fields) or share common fields across breaking structs via `#[serde(flatten)]`. Unversioned `#[devspec::config]` crates without environments remain flat at the JSON root.
 
 Each setting is named twice, once as a struct field and once with its value. The compiler rejects the build if the two do not match, so one cannot be forgotten.
 

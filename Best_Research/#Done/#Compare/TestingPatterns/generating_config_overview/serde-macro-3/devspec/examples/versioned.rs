@@ -1,74 +1,74 @@
-// Level 3 (Versioning): Multiple config versions in one crate using
-// `#[devspec::config(version = 1)]`, `#[devspec::config(version = 1.1)]`, and `#[devspec::config(version = 2)]`.
-// Generates `config/versioned.json` with `"v1"`, `"v1.1"`, and `"v2"` wrapped at the root.
+// Level 3 (Environments + Versioning): Multiple environments (`dev`, `test`, `prod`) and versions
+// sharing the SAME `Config` struct.
+// Generates `config/versioned.json` nested as `env -> version`:
+// - `"dev": { "v1", "v1.1", "v1.2" }`
+// - `"test": { "v1.2" }`
+// - `"prod": { "v1.1", "v1.2" }`
 
 use devspec;
 use serde;
 
-// v1: Original flat HTTP server configuration.
-#[devspec::config(version = 1)]
-pub const CONFIG_V1: ConfigV1 = ConfigV1 {
-    bind_address: "127.0.0.1",
-    port: 8080,
-    enable_request_logging: true,
-};
-
-// v1.1: Minor additive update adding a request timeout while staying flat.
-#[devspec::config(version = 1.1)]
-pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 {
+// dev: initial defaults, tuned values (`v1.1`), and current dev (`v1.2`).
+#[devspec::config(env = dev, version = 1)]
+pub const CONFIG_DEV_V1: Config = Config {
     bind_address: "127.0.0.1",
     port: 8080,
     request_timeout_seconds: 30,
     enable_request_logging: true,
+    tls: None,
 };
 
-// v2: Evolved structured configuration adding TLS and request limits.
-#[devspec::config(version = 2)]
-pub const CONFIG: Config = Config {
-    listener: Listener {
-        bind_address: "127.0.0.1",
-        port: 8443,
-    },
+#[devspec::config(env = dev, version = 1.1)]
+pub const CONFIG_DEV_V1_1: Config = Config {
+    port: 8081,
+    request_timeout_seconds: 15,
+    ..CONFIG_DEV_V1
+};
+
+#[devspec::config(env = dev, version = 1.2)]
+pub const CONFIG_DEV: Config = Config {
+    ..CONFIG_DEV_V1_1
+};
+
+// test: ephemeral port and quiet logs for automated tests.
+#[devspec::config(env = test, version = 1.2)]
+pub const CONFIG_TEST: Config = Config {
+    port: 0,
+    request_timeout_seconds: 5,
+    enable_request_logging: false,
+    ..CONFIG_DEV
+};
+
+// prod: public bind address, adding optional TLS in `v1.2`.
+#[devspec::config(env = prod, version = 1.1)]
+pub const CONFIG_PROD_V1_1: Config = Config {
+    bind_address: "0.0.0.0",
+    port: 8080,
+    ..CONFIG_DEV_V1_1
+};
+
+#[devspec::config(env = prod, version = 1.2)]
+pub const CONFIG_PROD: Config = Config {
+    port: 8443,
     tls: Some(TlsSettings {
         certificate_path: "certs/server.crt",
         private_key_environment_variable: "HTTP_TLS_PRIVATE_KEY",
     }),
-    request_timeout_seconds: 30,
-    enable_request_logging: true,
+    ..CONFIG_PROD_V1_1
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct ConfigV1
-{
-    pub bind_address: &'static str,
-    pub port: u16,
-    pub enable_request_logging: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[allow(non_camel_case_types)]
-pub struct ConfigV1_1
-{
-    pub bind_address: &'static str,
-    pub port: u16,
-    pub request_timeout_seconds: u64,
-    pub enable_request_logging: bool,
-}
+pub const CONFIG: Config = CONFIG_DEV;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Config
 {
-    pub listener: Listener,
-    pub tls: Option<TlsSettings>,
-    pub request_timeout_seconds: u64,
-    pub enable_request_logging: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Listener
-{
     pub bind_address: &'static str,
     pub port: u16,
+    pub request_timeout_seconds: u64,
+    pub enable_request_logging: bool,
+    // Omitted in earlier versions (`None`), present once populated (`Some`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsSettings>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -96,9 +96,7 @@ impl Server
         let tls_enabled = self.config.tls.is_some();
         println!(
             "versioned: listening on {}:{} (tls={tls_enabled}, timeout={}s)",
-            self.config.listener.bind_address,
-            self.config.listener.port,
-            self.config.request_timeout_seconds,
+            self.config.bind_address, self.config.port, self.config.request_timeout_seconds,
         );
     }
 }

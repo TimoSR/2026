@@ -125,6 +125,22 @@ pub(crate) fn generate_entries_in_folder(
     return Ok(planned_files.len());
 }
 
+fn env_sort_key(environment: &str) -> (u8, String, &str)
+{
+    let lower = environment.to_ascii_lowercase();
+    let rank = match lower.as_str()
+    {
+        "local" => 0,
+        "dev" | "development" => 1,
+        "test" | "testing" => 2,
+        "qa" => 3,
+        "staging" | "stage" => 4,
+        "prod" | "production" => 5,
+        _ => 6,
+    };
+    return (rank, lower, environment);
+}
+
 fn validate_and_group_entries<'entries>(
     entries: &'entries [RegisteredConfig],
 ) -> Result<Vec<CrateConfigGroup<'entries>>, Error>
@@ -136,11 +152,18 @@ fn validate_and_group_entries<'entries>(
     }
 
     // Sort by normalized lowercase crate name first so case-only collisions (e.g. `Email` vs `email`)
-    // and multiple versions of the same crate are always adjacent.
-    // Within a crate, sort by numeric version so `v1`, `v2`, ..., `v10` stay in numeric order.
+    // and multiple environments/versions of the same crate are always adjacent.
+    // Within a crate, sort by outer environment lifecycle order (`local`, `dev`, `test`, `qa`,
+    // `staging`, `prod`, then alphabetical) and then by inner numeric version (`v1`, `v1.1`, `v2`).
     sorted_entries.sort_by_cached_key(|entry| {
+        let environment_key = match entry.environment
+        {
+            Some(environment) => Some(env_sort_key(environment)),
+            None => None,
+        };
         return (
             entry.module_name().to_ascii_lowercase(),
+            environment_key,
             entry.version,
             entry.module_name(),
             entry.source_file,
@@ -154,6 +177,10 @@ fn validate_and_group_entries<'entries>(
     {
         let crate_name = entry.module_name();
         validate_crate_name(crate_name, entry.source_file)?;
+        if let Some(environment) = entry.environment
+        {
+            validate_environment_name(crate_name, environment, entry.source_file)?;
+        }
 
         let matches_current_group = match groups.last()
         {
@@ -177,15 +204,49 @@ fn validate_and_group_entries<'entries>(
         };
         let previous = current_group.entries[current_group.entries.len() - 1];
 
-        let has_case_mismatch = previous.module_name() != crate_name;
-        let has_version_conflict = match (previous.version, entry.version)
+        let has_crate_case_mismatch = previous.module_name() != crate_name;
+        let has_mixed_env_presence = previous.environment.is_some() != entry.environment.is_some();
+
+        let same_env_case_insensitive = match (previous.environment, entry.environment)
         {
-            (Some(previous_version), Some(current_version)) => previous_version == current_version,
-            // Reject duplicate unversioned configs or mixing unversioned + versioned in one crate.
-            _ => true,
+            (Some(previous_env), Some(current_env)) =>
+            {
+                previous_env.eq_ignore_ascii_case(current_env)
+            }
+            (None, None) => true,
+            _ => false,
         };
 
-        if has_case_mismatch || has_version_conflict
+        let has_env_case_mismatch = match (previous.environment, entry.environment)
+        {
+            (Some(previous_env), Some(current_env)) =>
+            {
+                same_env_case_insensitive && previous_env != current_env
+            }
+            _ => false,
+        };
+
+        let has_same_env_version_conflict = if same_env_case_insensitive
+        {
+            match (previous.version, entry.version)
+            {
+                (Some(previous_version), Some(current_version)) =>
+                {
+                    previous_version == current_version
+                }
+                // Reject duplicate unversioned configs or mixing versioned + unversioned in the same env.
+                _ => true,
+            }
+        }
+        else
+        {
+            false
+        };
+
+        if has_crate_case_mismatch
+            || has_mixed_env_presence
+            || has_env_case_mismatch
+            || has_same_env_version_conflict
         {
             return Err(Error::DuplicateCrateConfig {
                 crate_name: previous.module_name().to_string(),
@@ -200,6 +261,46 @@ fn validate_and_group_entries<'entries>(
     }
 
     return Ok(groups);
+}
+
+fn validate_environment_name(
+    crate_name: &str,
+    environment: &str,
+    source_file: &str,
+) -> Result<(), Error>
+{
+    if environment.is_empty()
+    {
+        return Err(Error::InvalidEnvironmentName {
+            crate_name: crate_name.to_string(),
+            environment: environment.to_string(),
+            source_file: source_file.to_string(),
+        });
+    }
+
+    let bytes = environment.as_bytes();
+    if !bytes[0].is_ascii_alphanumeric()
+    {
+        return Err(Error::InvalidEnvironmentName {
+            crate_name: crate_name.to_string(),
+            environment: environment.to_string(),
+            source_file: source_file.to_string(),
+        });
+    }
+
+    for byte in bytes
+    {
+        if !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'-'
+        {
+            return Err(Error::InvalidEnvironmentName {
+                crate_name: crate_name.to_string(),
+                environment: environment.to_string(),
+                source_file: source_file.to_string(),
+            });
+        }
+    }
+
+    return Ok(());
 }
 
 fn validate_crate_name(crate_name: &str, source_file: &str) -> Result<(), Error>
@@ -236,25 +337,16 @@ fn serialize_groups(
     for group in groups
     {
         let crate_name = group.crate_name;
-        let is_versioned = group.entries[0].version.is_some();
+        let has_environments = group.entries[0].environment.is_some();
+        let is_versioned_only = !has_environments && group.entries[0].version.is_some();
 
-        let config = if is_versioned
+        let config = if has_environments
         {
-            let mut versioned_map: serde_json::Map<String, serde_json::Value> =
-                serde_json::Map::with_capacity(group.entries.len());
-
-            for entry in &group.entries
-            {
-                let version = match entry.version
-                {
-                    Some(value) => value,
-                    None => continue,
-                };
-                let value = serialize_entry_object(crate_name, entry)?;
-                versioned_map.insert(version.json_key(), value);
-            }
-
-            serde_json::Value::Object(versioned_map)
+            serialize_environment_group(crate_name, &group.entries)?
+        }
+        else if is_versioned_only
+        {
+            serialize_versioned_map(crate_name, &group.entries)?
         }
         else
         {
@@ -323,6 +415,72 @@ fn serialize_groups(
     }
 
     return Ok(planned_files);
+}
+
+fn serialize_environment_group(
+    crate_name: &str,
+    entries: &[&RegisteredConfig],
+) -> Result<serde_json::Value, Error>
+{
+    let mut env_map: serde_json::Map<String, serde_json::Value> =
+        serde_json::Map::with_capacity(entries.len());
+
+    let mut index = 0;
+    while index < entries.len()
+    {
+        let environment = match entries[index].environment
+        {
+            Some(name) => name,
+            None =>
+            {
+                index += 1;
+                continue;
+            }
+        };
+
+        let mut group_end = index + 1;
+        while group_end < entries.len() && entries[group_end].environment == Some(environment)
+        {
+            group_end += 1;
+        }
+
+        let env_slice = &entries[index..group_end];
+        let env_value = if env_slice[0].version.is_some()
+        {
+            serialize_versioned_map(crate_name, env_slice)?
+        }
+        else
+        {
+            serialize_entry_object(crate_name, env_slice[0])?
+        };
+
+        env_map.insert(environment.to_string(), env_value);
+        index = group_end;
+    }
+
+    return Ok(serde_json::Value::Object(env_map));
+}
+
+fn serialize_versioned_map(
+    crate_name: &str,
+    entries: &[&RegisteredConfig],
+) -> Result<serde_json::Value, Error>
+{
+    let mut versioned_map: serde_json::Map<String, serde_json::Value> =
+        serde_json::Map::with_capacity(entries.len());
+
+    for entry in entries
+    {
+        let version = match entry.version
+        {
+            Some(value) => value,
+            None => continue,
+        };
+        let value = serialize_entry_object(crate_name, entry)?;
+        versioned_map.insert(version.json_key(), value);
+    }
+
+    return Ok(serde_json::Value::Object(versioned_map));
 }
 
 fn serialize_entry_object(

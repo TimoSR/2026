@@ -5,31 +5,32 @@ use proc_macro::{Delimiter, TokenStream, TokenTree};
 ///
 /// Requirements:
 /// - Must be placed on a named, typed `const` or immutable `static`.
-/// - Accepts no arguments or an optional `version = <version>` where `<version>` is a
-///   `major`, `major.minor`, or `major.minor.patch` version (bare or quoted, for example
-///   `version = 1`, `version = 1.1`, `version = 1.1.0`, or `version = "1.1"`).
+/// - Accepts no arguments, or optional `version = <version>` and/or `env = <name>` arguments
+///   in any order:
+///   - `version`: `major`, `major.minor`, or `major.minor.patch` (bare or quoted, e.g. `1`, `1.1`, `1.1.0`, `"1.1"`).
+///   - `env`: environment name (bare identifier or quoted string, e.g. `dev`, `test`, `prod`, `"staging-eu"`).
 /// - The value's type must implement `serde::Serialize` and serialize to a JSON object.
-/// - Register either one unversioned config per crate, or multiple configs with distinct
-///   `version = ...` values per crate (wrapped under `"v1"`, `"v1.1"`, `"v2"`, ... in `<crate>.json`).
+/// - Register either one unversioned config per crate (or distinct `env` configs), or multiple
+///   configs with distinct `(version, env)` combinations per crate.
 ///
 /// Examples:
 /// ```ignore
 /// #[devspec::config]
 /// pub const CONFIG: Config = Config { ... };
 ///
-/// #[devspec::config(version = 1)]
-/// pub const CONFIG_V1: ConfigV1 = ConfigV1 { ... };
+/// #[devspec::config(version = 1.2, env = dev)]
+/// pub const CONFIG_DEV: Config = Config { ... };
 ///
-/// #[devspec::config(version = 1.1)]
-/// pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 { ... };
+/// #[devspec::config(version = 1.2, env = prod)]
+/// pub const CONFIG_PROD: Config = Config { ... };
 /// ```
 #[proc_macro_attribute]
 pub fn config(attr: TokenStream, item: TokenStream) -> TokenStream
 {
     let attr_tokens = collect_attr_tokens(&attr);
-    let version = match parse_config_version(&attr_tokens)
+    let config_attr = match parse_config_attr(&attr_tokens)
     {
-        Ok(version) => version,
+        Ok(parsed) => parsed,
         Err(message) => return compile_error(message),
     };
 
@@ -40,7 +41,7 @@ pub fn config(attr: TokenStream, item: TokenStream) -> TokenStream
         Err(message) => return compile_error(message),
     };
 
-    let version_expr = match version
+    let version_expr = match config_attr.version
     {
         Some(parsed) =>
         {
@@ -62,6 +63,12 @@ pub fn config(attr: TokenStream, item: TokenStream) -> TokenStream
         None => "None".to_string(),
     };
 
+    let environment_expr = match config_attr.environment
+    {
+        Some(environment) => format!("Some({environment:?})"),
+        None => "None".to_string(),
+    };
+
     let registration_code = format!(
         "const _: () = {{\
             fn __devspec_serialize_config() -> ::devspec::__private::SerializeResult\
@@ -75,6 +82,7 @@ pub fn config(attr: TokenStream, item: TokenStream) -> TokenStream
                     module_path: module_path!(),\
                     source_file: file!(),\
                     version: {version_expr},\
+                    environment: {environment_expr},\
                     serialize: __devspec_serialize_config,\
                 }};\
         }};"
@@ -132,6 +140,13 @@ fn collect_attr_tokens(tokens: &TokenStream) -> Vec<AttrToken>
     return attr_tokens;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedConfigAttr
+{
+    version: Option<ParsedVersion>,
+    environment: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ParsedVersion
 {
@@ -140,50 +155,156 @@ struct ParsedVersion
     patch: Option<u32>,
 }
 
-fn parse_config_version(tokens: &[AttrToken]) -> Result<Option<ParsedVersion>, &'static str>
+fn parse_config_attr(tokens: &[AttrToken]) -> Result<ParsedConfigAttr, &'static str>
 {
     if tokens.is_empty()
     {
-        return Ok(None);
+        return Ok(ParsedConfigAttr {
+            version: None,
+            environment: None,
+        });
     }
 
-    // Allow an optional trailing comma: `#[devspec::config(version = 1.1,)]`.
+    // Allow a single trailing comma: `#[devspec::config(version = 1.1, env = dev,)]`.
     let trimmed_tokens = match tokens.last()
     {
         Some(AttrToken::Punct(',')) => &tokens[..tokens.len() - 1],
         _ => tokens,
     };
 
-    if trimmed_tokens.len() < 3
+    if trimmed_tokens.is_empty()
     {
         return Err(
-            "#[devspec::config] only accepts an optional `version = <major[.minor[.patch]]>` argument (for example `#[devspec::config(version = 1.1)]`)",
+            "#[devspec::config] accepts `version = ...` and/or `env = ...` (for example `#[devspec::config(version = 1.2, env = dev)]`)",
         );
     }
 
-    match &trimmed_tokens[0]
+    let mut version: Option<ParsedVersion> = None;
+    let mut environment: Option<String> = None;
+
+    let mut segment_start = 0;
+    let mut index = 0;
+    while index <= trimmed_tokens.len()
     {
-        AttrToken::Ident(key) if key == "version" =>
-        {}
+        let at_separator =
+            index == trimmed_tokens.len() || trimmed_tokens[index] == AttrToken::Punct(',');
+        if !at_separator
+        {
+            index += 1;
+            continue;
+        }
+
+        let segment = &trimmed_tokens[segment_start..index];
+        if segment.len() < 3
+        {
+            return Err(
+                "#[devspec::config] arguments must use `key = value` syntax (supported keys: `version`, `env`)",
+            );
+        }
+
+        let key = match &segment[0]
+        {
+            AttrToken::Ident(name) => name.as_str(),
+            _ =>
+            {
+                return Err(
+                    "#[devspec::config] only supports `version = ...` and `env = ...` arguments",
+                );
+            }
+        };
+
+        if segment[1] != AttrToken::Punct('=')
+        {
+            return Err(
+                "#[devspec::config] arguments must use `key = value` syntax (for example `version = 1.2, env = dev`)",
+            );
+        }
+
+        let value_tokens = &segment[2..];
+        match key
+        {
+            "version" =>
+            {
+                if version.is_some()
+                {
+                    return Err("#[devspec::config] cannot specify `version` more than once");
+                }
+                let version_text = extract_version_text(value_tokens)?;
+                version = Some(parse_version_text(&version_text)?);
+            }
+            "env" =>
+            {
+                if environment.is_some()
+                {
+                    return Err("#[devspec::config] cannot specify `env` more than once");
+                }
+                environment = Some(parse_environment_value(value_tokens)?);
+            }
+            _ =>
+            {
+                return Err(
+                    "#[devspec::config] only supports `version = ...` and `env = ...` arguments",
+                );
+            }
+        }
+
+        segment_start = index + 1;
+        index += 1;
+    }
+
+    return Ok(ParsedConfigAttr {
+        version,
+        environment,
+    });
+}
+
+fn parse_environment_value(value_tokens: &[AttrToken]) -> Result<String, &'static str>
+{
+    let env_name = match value_tokens
+    {
+        [AttrToken::Ident(name)] => name.clone(),
+        [AttrToken::Literal(raw)] if raw.starts_with('"') && raw.ends_with('"') && raw.len() >= 2 =>
+        {
+            raw[1..raw.len() - 1].to_string()
+        }
         _ =>
         {
             return Err(
-                "#[devspec::config] only accepts an optional `version = <major[.minor[.patch]]>` argument (for example `#[devspec::config(version = 1.1)]`)",
+                "#[devspec::config(env = ...)] requires an environment identifier or string (for example `env = dev`, `env = prod`, or `env = \"staging-eu\"`)",
+            );
+        }
+    };
+
+    validate_environment_name(&env_name)?;
+    return Ok(env_name);
+}
+
+fn validate_environment_name(name: &str) -> Result<(), &'static str>
+{
+    if name.is_empty()
+    {
+        return Err("#[devspec::config(env = ...)] environment name cannot be empty");
+    }
+
+    let bytes = name.as_bytes();
+    if !bytes[0].is_ascii_alphanumeric()
+    {
+        return Err(
+            "#[devspec::config(env = ...)] environment name must start with an ASCII letter or digit (for example `dev`, `test`, `prod`)",
+        );
+    }
+
+    for byte in bytes
+    {
+        if !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'-'
+        {
+            return Err(
+                "#[devspec::config(env = ...)] environment name may only contain ASCII letters, digits, `_`, and `-`",
             );
         }
     }
 
-    if trimmed_tokens[1] != AttrToken::Punct('=')
-    {
-        return Err(
-            "#[devspec::config(version = ...)] requires `=` followed by a version (for example `#[devspec::config(version = 1.1)]`)",
-        );
-    }
-
-    let value_tokens = &trimmed_tokens[2..];
-    let version_text = extract_version_text(value_tokens)?;
-    let parsed = parse_version_text(&version_text)?;
-    return Ok(Some(parsed));
+    return Ok(());
 }
 
 fn extract_version_text(value_tokens: &[AttrToken]) -> Result<String, &'static str>
@@ -475,7 +596,8 @@ fn compile_error(message: &str) -> TokenStream
 mod tests
 {
     use super::{
-        AttrToken, GroupKind, HeaderToken, ParsedVersion, parse_config_ident, parse_config_version,
+        AttrToken, GroupKind, HeaderToken, ParsedConfigAttr, ParsedVersion, parse_config_attr,
+        parse_config_ident,
     };
 
     fn ident(name: &str) -> HeaderToken
@@ -484,9 +606,15 @@ mod tests
     }
 
     #[test]
-    fn parses_empty_config_attribute_as_no_version()
+    fn parses_empty_config_attribute_as_no_version_or_env()
     {
-        assert_eq!(parse_config_version(&[]), Ok(None));
+        assert_eq!(
+            parse_config_attr(&[]),
+            Ok(ParsedConfigAttr {
+                version: None,
+                environment: None,
+            }),
+        );
     }
 
     #[test]
@@ -499,12 +627,15 @@ mod tests
         ];
 
         assert_eq!(
-            parse_config_version(&tokens),
-            Ok(Some(ParsedVersion {
-                major: 1,
-                minor: None,
-                patch: None,
-            })),
+            parse_config_attr(&tokens),
+            Ok(ParsedConfigAttr {
+                version: Some(ParsedVersion {
+                    major: 1,
+                    minor: None,
+                    patch: None,
+                }),
+                environment: None,
+            }),
         );
     }
 
@@ -518,12 +649,15 @@ mod tests
         ];
 
         assert_eq!(
-            parse_config_version(&tokens),
-            Ok(Some(ParsedVersion {
-                major: 1,
-                minor: Some(10),
-                patch: None,
-            })),
+            parse_config_attr(&tokens),
+            Ok(ParsedConfigAttr {
+                version: Some(ParsedVersion {
+                    major: 1,
+                    minor: Some(10),
+                    patch: None,
+                }),
+                environment: None,
+            }),
         );
     }
 
@@ -539,12 +673,15 @@ mod tests
         ];
 
         assert_eq!(
-            parse_config_version(&tokens),
-            Ok(Some(ParsedVersion {
-                major: 1,
-                minor: Some(1),
-                patch: Some(0),
-            })),
+            parse_config_attr(&tokens),
+            Ok(ParsedConfigAttr {
+                version: Some(ParsedVersion {
+                    major: 1,
+                    minor: Some(1),
+                    patch: Some(0),
+                }),
+                environment: None,
+            }),
         );
     }
 
@@ -558,33 +695,81 @@ mod tests
         ];
 
         assert_eq!(
-            parse_config_version(&tokens),
-            Ok(Some(ParsedVersion {
-                major: 0,
-                minor: Some(1),
-                patch: Some(2),
-            })),
+            parse_config_attr(&tokens),
+            Ok(ParsedConfigAttr {
+                version: Some(ParsedVersion {
+                    major: 0,
+                    minor: Some(1),
+                    patch: Some(2),
+                }),
+                environment: None,
+            }),
         );
     }
 
     #[test]
-    fn parses_version_attribute_with_trailing_comma()
+    fn parses_env_only_attribute_bare_and_quoted()
     {
-        let tokens = [
+        let bare = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("dev".to_string()),
+        ];
+        assert_eq!(
+            parse_config_attr(&bare),
+            Ok(ParsedConfigAttr {
+                version: None,
+                environment: Some("dev".to_string()),
+            }),
+        );
+
+        let quoted = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Literal("\"staging-eu\"".to_string()),
+        ];
+        assert_eq!(
+            parse_config_attr(&quoted),
+            Ok(ParsedConfigAttr {
+                version: None,
+                environment: Some("staging-eu".to_string()),
+            }),
+        );
+    }
+
+    #[test]
+    fn parses_combined_version_and_env_in_either_order()
+    {
+        let version_first = [
             AttrToken::Ident("version".to_string()),
             AttrToken::Punct('='),
-            AttrToken::Literal("42.1".to_string()),
+            AttrToken::Literal("1.2".to_string()),
+            AttrToken::Punct(','),
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("prod".to_string()),
             AttrToken::Punct(','),
         ];
-
-        assert_eq!(
-            parse_config_version(&tokens),
-            Ok(Some(ParsedVersion {
-                major: 42,
-                minor: Some(1),
+        let env_first = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("prod".to_string()),
+            AttrToken::Punct(','),
+            AttrToken::Ident("version".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Literal("1.2".to_string()),
+        ];
+        let expected = Ok(ParsedConfigAttr {
+            version: Some(ParsedVersion {
+                major: 1,
+                minor: Some(2),
                 patch: None,
-            })),
-        );
+            }),
+            environment: Some("prod".to_string()),
+        });
+
+        assert_eq!(parse_config_attr(&version_first), expected);
+        assert_eq!(parse_config_attr(&env_first), expected);
     }
 
     #[test]
@@ -601,8 +786,8 @@ mod tests
             AttrToken::Literal("0.0".to_string()),
         ];
 
-        assert!(parse_config_version(&zero_tokens).is_err());
-        assert!(parse_config_version(&zero_minor_tokens).is_err());
+        assert!(parse_config_attr(&zero_tokens).is_err());
+        assert!(parse_config_attr(&zero_minor_tokens).is_err());
     }
 
     #[test]
@@ -614,7 +799,7 @@ mod tests
             AttrToken::Literal("1.01".to_string()),
         ];
 
-        let error = parse_config_version(&tokens).expect_err("leading zeros should be rejected");
+        let error = parse_config_attr(&tokens).expect_err("leading zeros should be rejected");
         assert!(error.contains("leading zeros"));
     }
 
@@ -627,7 +812,7 @@ mod tests
             AttrToken::Literal("\"v1.1\"".to_string()),
         ];
 
-        assert!(parse_config_version(&tokens).is_err());
+        assert!(parse_config_attr(&tokens).is_err());
     }
 
     #[test]
@@ -639,7 +824,35 @@ mod tests
             AttrToken::Literal("\"1.2.3.4\"".to_string()),
         ];
 
-        assert!(parse_config_version(&tokens).is_err());
+        assert!(parse_config_attr(&tokens).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_and_duplicate_env_arguments()
+    {
+        let empty_env = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Literal("\"\"".to_string()),
+        ];
+        let leading_underscore = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("_dev".to_string()),
+        ];
+        let duplicate_env = [
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("dev".to_string()),
+            AttrToken::Punct(','),
+            AttrToken::Ident("env".to_string()),
+            AttrToken::Punct('='),
+            AttrToken::Ident("prod".to_string()),
+        ];
+
+        assert!(parse_config_attr(&empty_env).is_err());
+        assert!(parse_config_attr(&leading_underscore).is_err());
+        assert!(parse_config_attr(&duplicate_env).is_err());
     }
 
     #[test]
@@ -647,7 +860,7 @@ mod tests
     {
         let tokens = [AttrToken::Ident("unexpected".to_string())];
 
-        assert!(parse_config_version(&tokens).is_err());
+        assert!(parse_config_attr(&tokens).is_err());
     }
 
     #[test]

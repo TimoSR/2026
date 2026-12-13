@@ -1,4 +1,4 @@
-use crate::_config::{BackoffStrategy, Config, SmtpSecurity};
+use crate::_config::{Config, SmtpSecurity};
 
 #[derive(Debug)]
 pub struct EmailService
@@ -22,38 +22,16 @@ impl EmailService
     {
         if !self.config.flags.enable_sending
         {
-            println!(
-                "email: sending is off (sandbox={}), skipping welcome email to {recipient_address}",
-                self.config.flags.enable_sandbox_mode,
-            );
+            println!("email: sending is off, skipping welcome email to {recipient_address}");
             return false;
         }
 
-        let retry_description = match self.config.retry.backoff
-        {
-            BackoffStrategy::Fixed { delay_seconds } =>
-            {
-                format!("fixed {delay_seconds}s backoff")
-            }
-            BackoffStrategy::Exponential {
-                initial_delay_seconds,
-                max_delay_seconds,
-                jitter_percent,
-            } =>
-            {
-                format!(
-                    "exponential {initial_delay_seconds}s..{max_delay_seconds}s backoff ({jitter_percent}% jitter)",
-                )
-            }
-        };
-
         println!(
-            "email: sending welcome email from {} <{}> to {} (up to {} retries, {retry_description}, limit {}/min)",
-            self.config.sender.display_name,
-            self.config.sender.address,
+            "email: sending welcome email from {} to {} (up to {} retries, {}s apart)",
+            self.config.sender_address,
             recipient_address,
             self.config.retry.max_attempts,
-            self.config.rate_limit.max_emails_per_minute,
+            self.config.retry.delay_seconds,
         );
 
         for server in self.config.smtp_servers
@@ -73,8 +51,8 @@ impl EmailService
                 None => "without login".to_string(),
             };
             println!(
-                "email: would try {}:{} ({security}, timeout {}s, {login})",
-                server.host, server.port, server.timeout_seconds,
+                "email: would try {}:{} ({security}, {login})",
+                server.host, server.port
             );
         }
 

@@ -66,6 +66,45 @@ pub mod __private
 /// pub const CONFIG_V2_0: Config = Config { port: 8443 };
 /// ```
 ///
+/// Valid environment-scoped usage compiles (`env` alone or combined with `version` in either order):
+/// ```no_run
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(env = dev)]
+/// pub const CONFIG_DEV: Config = Config { port: 8080 };
+///
+/// #[devspec::config(version = 1.2, env = prod)]
+/// pub const CONFIG_PROD: Config = Config { port: 8443 };
+///
+/// #[devspec::config(env = "staging-eu", version = 1.2)]
+/// pub const CONFIG_STAGING: Config = Config { port: 8444 };
+/// ```
+///
+/// Passing an invalid environment name fails to compile:
+/// ```compile_fail
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(env = _internal)]
+/// pub const CONFIG: Config = Config { port: 8080 };
+/// ```
+///
+/// Passing duplicate `env` arguments fails to compile:
+/// ```compile_fail
+/// #[derive(serde::Serialize)]
+/// pub struct Config {
+///     pub port: u16,
+/// }
+///
+/// #[devspec::config(env = dev, env = prod)]
+/// pub const CONFIG: Config = Config { port: 8080 };
+/// ```
+///
 /// Passing unknown arguments to the attribute fails to compile:
 /// ```compile_fail
 /// #[derive(serde::Serialize)]

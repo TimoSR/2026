@@ -40,14 +40,13 @@ fn sends_when_enabled_in_custom_config()
     let custom_config = Config {
         flags: Flags {
             enable_sending: true,
-            ..CONFIG.flags
         },
         ..CONFIG
     };
 
     let service = Service::new(custom_config);
     assert!(service.send_welcome_email("someone@example.com"));
-    assert_eq!(service.config().sender.address, CONFIG.sender.address);
+    assert_eq!(service.config().sender_address, CONFIG.sender_address);
 }
 
 #[test]
@@ -70,8 +69,11 @@ fn auto_registers_all_config_versions_in_overview()
     assert!(json.contains("\"v1\": {"));
     assert!(json.contains("\"sender_address\": \"noreply@example.com\""));
     assert!(json.contains("\"v1.1\": {"));
-    assert!(json.contains("\"max_emails_per_minute\": 120"));
-    assert!(json.contains("\"v2\": {"));
+    assert!(json.contains("\"max_attempts\": 5"));
+    assert!(json.contains("\"v1.2\": {"));
+    assert!(json.contains("\"dev\": {"));
+    assert!(json.contains("\"test\": {"));
+    assert!(json.contains("\"prod\": {"));
+    assert!(json.contains("\"max_emails_per_minute\": 300"));
     assert!(json.contains("\"private_key_environment_variable\": \"EMAIL_DKIM_PRIVATE_KEY\""));
-    assert!(json.contains("\"dead_letter\": {"));
 }

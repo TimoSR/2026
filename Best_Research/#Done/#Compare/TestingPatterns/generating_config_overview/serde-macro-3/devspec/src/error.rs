@@ -25,6 +25,14 @@ pub enum Error
         crate_name: String,
         source_file: String,
     },
+    /// A registered environment name was empty, did not start with an ASCII letter or digit,
+    /// or contained characters outside ASCII alphanumeric, `_`, and `-`.
+    InvalidEnvironmentName
+    {
+        crate_name: String,
+        environment: String,
+        source_file: String,
+    },
     /// A registered config failed to serialize to a JSON object (including `null`, scalars,
     /// arrays, or unversioned structs defining reserved `_generated_by` / `_note` fields).
     SerializeFailed
@@ -93,6 +101,17 @@ impl fmt::Display for Error
                 return write!(
                     formatter,
                     "invalid crate name '{crate_name}' registered from '{source_file}' (must contain only ASCII alphanumeric characters and '_')",
+                );
+            }
+            Self::InvalidEnvironmentName {
+                crate_name,
+                environment,
+                source_file,
+            } =>
+            {
+                return write!(
+                    formatter,
+                    "invalid environment name '{environment}' for crate '{crate_name}' registered from '{source_file}' (must start with an ASCII letter or digit and contain only ASCII alphanumeric characters, '_', and '-')",
                 );
             }
             Self::SerializeFailed {

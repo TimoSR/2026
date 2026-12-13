@@ -25,6 +25,7 @@ pub struct RegisteredConfig
     pub module_path: &'static str,
     pub source_file: &'static str,
     pub version: Option<ConfigVersion>,
+    pub environment: Option<&'static str>,
     pub serialize: fn() -> serde_json::Result<serde_json::Value>,
 }
 

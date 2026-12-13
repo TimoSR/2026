@@ -54,19 +54,16 @@ impl HttpServer
         };
 
         println!(
-            "http_server: listening on {}:{} via {transport} (timeout {}s, max {} conns)",
-            self.config.listener.bind_address,
-            self.config.listener.port,
-            self.config.limits.request_timeout_seconds,
-            self.config.listener.max_connections,
+            "http_server: listening on {}:{} via {transport} (timeout {}s)",
+            self.config.bind_address, self.config.port, self.config.request_timeout_seconds,
         );
 
-        if self.config.flags.enable_request_logging
+        if self.config.enable_request_logging
         {
             println!("http_server: request logging is on");
         }
 
-        if self.config.flags.enable_compression
+        if self.config.enable_compression
         {
             println!("http_server: compression is on");
         }
@@ -80,10 +77,7 @@ impl HttpServer
         }
 
         self.state = ServerState::Idle;
-        println!(
-            "http_server: stopped (grace period {}s).",
-            self.config.limits.shutdown_grace_seconds,
-        );
+        println!("http_server: stopped.");
     }
 }
 

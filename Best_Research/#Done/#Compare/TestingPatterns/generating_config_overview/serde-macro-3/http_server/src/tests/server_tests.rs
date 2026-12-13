@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use devspec;
 
-use crate::{CONFIG, Config, Listener, Server};
+use crate::{CONFIG, Config, Server};
 
 struct TempOverviewFolder
 {
@@ -44,19 +44,13 @@ fn starts_and_stops_with_default_config()
 fn supports_custom_config()
 {
     let custom_config = Config {
-        listener: Listener {
-            port: 9090,
-            ..CONFIG.listener
-        },
+        port: 9090,
         ..CONFIG
     };
 
     let server = Server::new(custom_config);
-    assert_eq!(server.config().listener.port, 9090);
-    assert_eq!(
-        server.config().listener.bind_address,
-        CONFIG.listener.bind_address,
-    );
+    assert_eq!(server.config().port, 9090);
+    assert_eq!(server.config().bind_address, CONFIG.bind_address);
 }
 
 #[test]
@@ -78,7 +72,12 @@ fn auto_registers_all_config_versions_in_overview()
     assert!(json.contains("http_server/src/_config.rs"));
     assert!(json.contains("\"v1\": {"));
     assert!(json.contains("\"port\": 8080"));
-    assert!(json.contains("\"v2\": {"));
+    assert!(json.contains("\"v1.1\": {"));
+    assert!(json.contains("\"request_timeout_seconds\": 15"));
+    assert!(json.contains("\"v1.2\": {"));
+    assert!(json.contains("\"dev\": {"));
+    assert!(json.contains("\"test\": {"));
+    assert!(json.contains("\"prod\": {"));
     assert!(json.contains("\"port\": 8443"));
     assert!(json.contains("\"private_key_environment_variable\": \"HTTP_TLS_PRIVATE_KEY\""));
 }

@@ -1,109 +1,102 @@
 // Config for the email crate.
 // Everything this crate can be tuned with lives in this file, nowhere else.
 //
-// Multiple config versions are registered here with `#[devspec::config(version = ...)]`
-// so `config/email.json` captures each schema generation (`v1`, `v1.1`, `v2`) together.
+// Grouped as `env -> version` in `config/email.json`, all sharing the same `Config` layout:
+// - `dev`: `v1`, `v1.1`, `v1.2`
+// - `test`: `v1.2`
+// - `prod`: `v1.1`, `v1.2`
 
 use devspec;
 use serde;
 
 // -----------------------------------------------------------------------------
-// v1 — Initial SMTP configuration (flat sender address, fixed retry interval)
+// dev
 // -----------------------------------------------------------------------------
 
-#[devspec::config(version = 1)]
-pub const CONFIG_V1: ConfigV1 = ConfigV1 {
+#[devspec::config(env = dev, version = 1)]
+pub const CONFIG_DEV_V1: Config = Config {
     sender_address: "noreply@example.com",
-    retry: RetryV1 {
+    retry: Retry {
         max_attempts: 3,
         delay_seconds: 10,
     },
-    flags: FlagsV1 {
+    flags: Flags {
         enable_sending: false,
     },
     // Tried in order: the next server is used when the one before it fails.
     smtp_servers: &[
-        SmtpServerV1 {
+        SmtpServer {
             host: "smtp.example.com",
             port: 465,
-            security: SmtpSecurityV1::Tls,
+            security: SmtpSecurity::Tls,
             login: Some(SmtpLogin {
                 username: "mailer",
                 password_environment_variable: "SMTP_PASSWORD",
             }),
         },
-        SmtpServerV1 {
+        SmtpServer {
             host: "localhost",
             port: 25,
-            security: SmtpSecurityV1::None,
+            security: SmtpSecurity::None,
             login: None,
         },
     ],
+    rate_limit: None,
+    dkim: None,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct ConfigV1
-{
-    pub sender_address: &'static str,
-    pub retry: RetryV1,
-    pub flags: FlagsV1,
-    pub smtp_servers: &'static [SmtpServerV1],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct RetryV1
-{
-    pub max_attempts: u32,
-    pub delay_seconds: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct FlagsV1
-{
-    pub enable_sending: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct SmtpServerV1
-{
-    pub host: &'static str,
-    pub port: u16,
-    pub security: SmtpSecurityV1,
-    pub login: Option<SmtpLogin>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub enum SmtpSecurityV1
-{
-    None,
-    Tls,
-}
-
-// -----------------------------------------------------------------------------
-// v1.1 — Minor additive update: StartTLS, per-server timeouts, rate limits, sandbox flag
-// -----------------------------------------------------------------------------
-
-#[devspec::config(version = 1.1)]
-pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 {
-    sender_address: "noreply@example.com",
-    retry: RetryV1 {
-        max_attempts: 4,
+#[devspec::config(env = dev, version = 1.1)]
+pub const CONFIG_DEV_V1_1: Config = Config {
+    retry: Retry {
+        max_attempts: 5,
         delay_seconds: 15,
     },
-    rate_limit: RateLimit {
-        max_emails_per_minute: 120,
-        burst_size: 25,
+    smtp_servers: &[SmtpServer {
+        host: "localhost",
+        port: 1025,
+        security: SmtpSecurity::None,
+        login: None,
+    }],
+    ..CONFIG_DEV_V1
+};
+
+#[devspec::config(env = dev, version = 1.2)]
+pub const CONFIG_DEV: Config = Config {
+    rate_limit: Some(RateLimit {
+        max_emails_per_minute: 60,
+        burst_size: 10,
+    }),
+    ..CONFIG_DEV_V1_1
+};
+
+// -----------------------------------------------------------------------------
+// test
+// -----------------------------------------------------------------------------
+
+#[devspec::config(env = test, version = 1.2)]
+pub const CONFIG_TEST: Config = Config {
+    retry: Retry {
+        max_attempts: 1,
+        delay_seconds: 0,
     },
-    flags: FlagsV1_1 {
-        enable_sending: false,
-        enable_sandbox_mode: true,
+    rate_limit: None,
+    ..CONFIG_DEV
+};
+
+// -----------------------------------------------------------------------------
+// prod
+// -----------------------------------------------------------------------------
+
+#[devspec::config(env = prod, version = 1.1)]
+pub const CONFIG_PROD_V1_1: Config = Config {
+    flags: Flags {
+        enable_sending: true,
     },
     smtp_servers: &[
         SmtpServer {
             host: "smtp.primary.example.com",
             port: 465,
             security: SmtpSecurity::Tls,
-            timeout_seconds: 15,
             login: Some(SmtpLogin {
                 username: "mailer",
                 password_environment_variable: "SMTP_PRIMARY_PASSWORD",
@@ -113,121 +106,43 @@ pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 {
             host: "smtp.backup.example.com",
             port: 587,
             security: SmtpSecurity::StartTls,
-            timeout_seconds: 20,
             login: Some(SmtpLogin {
                 username: "mailer-backup",
                 password_environment_variable: "SMTP_BACKUP_PASSWORD",
             }),
         },
-        SmtpServer {
-            host: "localhost",
-            port: 1025,
-            security: SmtpSecurity::None,
-            timeout_seconds: 5,
-            login: None,
-        },
     ],
+    ..CONFIG_DEV_V1_1
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[allow(non_camel_case_types)]
-pub struct ConfigV1_1
-{
-    pub sender_address: &'static str,
-    pub retry: RetryV1,
-    pub rate_limit: RateLimit,
-    pub flags: FlagsV1_1,
-    pub smtp_servers: &'static [SmtpServer],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[allow(non_camel_case_types)]
-pub struct FlagsV1_1
-{
-    pub enable_sending: bool,
-    pub enable_sandbox_mode: bool,
-}
-
-// -----------------------------------------------------------------------------
-// v2 (current) — Structured sender, exponential backoff, DKIM signing, dead-letter queue
-// -----------------------------------------------------------------------------
-
-#[devspec::config(version = 2)]
-pub const CONFIG: Config = Config {
-    sender: Sender {
-        address: "noreply@example.com",
-        display_name: "Example Notifications",
-        reply_to: Some("support@example.com"),
-    },
-    retry: Retry {
-        max_attempts: 5,
-        backoff: BackoffStrategy::Exponential {
-            initial_delay_seconds: 5,
-            max_delay_seconds: 120,
-            jitter_percent: 20,
-        },
-    },
-    rate_limit: RateLimit {
+#[devspec::config(env = prod, version = 1.2)]
+pub const CONFIG_PROD: Config = Config {
+    rate_limit: Some(RateLimit {
         max_emails_per_minute: 300,
         burst_size: 50,
-    },
+    }),
     dkim: Some(DkimConfig {
         domain: "example.com",
         selector: "mail2026",
         private_key_environment_variable: "EMAIL_DKIM_PRIVATE_KEY",
     }),
-    dead_letter: DeadLetterQueue {
-        enabled: true,
-        retention_hours: 72,
-        max_stored_messages: 5_000,
-    },
-    flags: Flags {
-        enable_sending: false,
-        enable_sandbox_mode: true,
-        enable_bounce_tracking: true,
-    },
-    // Tried in order: the next server is used when the one before it fails.
-    smtp_servers: &[
-        SmtpServer {
-            host: "smtp.primary.example.com",
-            port: 465,
-            security: SmtpSecurity::Tls,
-            timeout_seconds: 15,
-            login: Some(SmtpLogin {
-                username: "mailer",
-                password_environment_variable: "SMTP_PRIMARY_PASSWORD",
-            }),
-        },
-        SmtpServer {
-            host: "smtp.backup.example.com",
-            port: 587,
-            security: SmtpSecurity::StartTls,
-            timeout_seconds: 20,
-            login: Some(SmtpLogin {
-                username: "mailer-backup",
-                password_environment_variable: "SMTP_BACKUP_PASSWORD",
-            }),
-        },
-        SmtpServer {
-            host: "localhost",
-            port: 1025,
-            security: SmtpSecurity::None,
-            timeout_seconds: 5,
-            login: None,
-        },
-    ],
+    ..CONFIG_PROD_V1_1
 };
+
+// Active default config used when no environment-specific constant is chosen explicitly.
+pub const CONFIG: Config = CONFIG_DEV;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Config
 {
-    pub sender: Sender,
+    pub sender_address: &'static str,
     pub retry: Retry,
-    pub rate_limit: RateLimit,
-    pub dkim: Option<DkimConfig>,
-    pub dead_letter: DeadLetterQueue,
     pub flags: Flags,
     pub smtp_servers: &'static [SmtpServer],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dkim: Option<DkimConfig>,
 }
 
 impl Default for Config
@@ -239,26 +154,10 @@ impl Default for Config
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Sender
-{
-    pub address: &'static str,
-    pub display_name: &'static str,
-    pub reply_to: Option<&'static str>,
-}
-
-impl Default for Sender
-{
-    fn default() -> Self
-    {
-        return CONFIG.sender;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Retry
 {
     pub max_attempts: u32,
-    pub backoff: BackoffStrategy,
+    pub delay_seconds: u64,
 }
 
 impl Default for Retry
@@ -270,18 +169,17 @@ impl Default for Retry
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub enum BackoffStrategy
+pub struct Flags
 {
-    Fixed
+    pub enable_sending: bool,
+}
+
+impl Default for Flags
+{
+    fn default() -> Self
     {
-        delay_seconds: u64,
-    },
-    Exponential
-    {
-        initial_delay_seconds: u64,
-        max_delay_seconds: u64,
-        jitter_percent: u8,
-    },
+        return CONFIG.flags;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -289,14 +187,6 @@ pub struct RateLimit
 {
     pub max_emails_per_minute: u32,
     pub burst_size: u32,
-}
-
-impl Default for RateLimit
-{
-    fn default() -> Self
-    {
-        return CONFIG.rate_limit;
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -309,44 +199,11 @@ pub struct DkimConfig
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct DeadLetterQueue
-{
-    pub enabled: bool,
-    pub retention_hours: u32,
-    pub max_stored_messages: u32,
-}
-
-impl Default for DeadLetterQueue
-{
-    fn default() -> Self
-    {
-        return CONFIG.dead_letter;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Flags
-{
-    pub enable_sending: bool,
-    pub enable_sandbox_mode: bool,
-    pub enable_bounce_tracking: bool,
-}
-
-impl Default for Flags
-{
-    fn default() -> Self
-    {
-        return CONFIG.flags;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct SmtpServer
 {
     pub host: &'static str,
     pub port: u16,
     pub security: SmtpSecurity,
-    pub timeout_seconds: u64,
     pub login: Option<SmtpLogin>,
 }
 

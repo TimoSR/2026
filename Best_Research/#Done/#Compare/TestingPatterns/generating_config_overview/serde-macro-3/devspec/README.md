@@ -131,39 +131,53 @@ The examples progress from the simplest flat setup to a full multi-version confi
 | :--- | :--- | :--- |
 | `basic` | Simplest flat struct, unversioned `#[devspec::config]` | `cargo run -p devspec --example basic` |
 | `nested` | Nested structs, enums, `Option`, slices, and env-var secret refs (unversioned) | `cargo run -p devspec --example nested` |
-| `versioned` | Evolving a config across `v1` -> `v1.1` -> `v2` in one JSON file | `cargo run -p devspec --example versioned` |
-| `advanced` | Major/minor/patch versions (`v1`, `v2`, `v2.1.0`), tagged enum payloads, multi-region brokers, circuit breaker, runtime overrides, and `try_generate()` | `cargo run -p devspec --example advanced` |
+| `versioned` | Reusing the same `Config` across `v1` -> `v1.1` -> `v1.2` (`dev`, `test`, `prod`) | `cargo run -p devspec --example versioned` |
+| `advanced` | Shared layout (`v1`–`v1.2`), breaking `v2` (`dev`, `staging`, `prod`) via `#[serde(flatten)]`, runtime overrides, and `try_generate()` | `cargo run -p devspec --example advanced` |
 
 Then inspect `config/basic.json`, `config/nested.json`, `config/versioned.json`, or `config/advanced.json`.
 
 ---
 
-## Versioning configurations
+## Versioning & environments
 
-Pass `version = <major[.minor[.patch]]>` (bare or quoted, such as `version = 1`, `version = 1.1`, `version = 1.1.0`, or `version = "1.1"`) to store multiple config versions inside the same `config/<crate>.json` file wrapped under `"v1"`, `"v1.1"`, `"v2"`, … in ascending numeric order:
+Pass `env = <name>` (bare or quoted, e.g. `env = dev`, `env = test`, `env = prod`, `env = "staging-eu"`) and/or `version = <major[.minor[.patch]]>` to store multiple environments and versions inside the same `config/<crate>.json`:
+
+- Environments are the **outer** keys (`env -> version`) and sort in lifecycle order (`local`, `dev`, `test`, `qa`, `staging`, `prod`, followed by custom names alphabetically).
+- Versions nest inside each environment and sort numerically (`v1`, `v1.1`, `v1.2`, `v2`).
+- Versions and environments can share the **same `Config` struct** (just changing values with `..CONFIG_DEV_V1` or populating optional fields marked with `#[serde(skip_serializing_if = "Option::is_none")]`), or share common fields across breaking structs with `#[serde(flatten)]`.
 
 ```rust
-#[devspec::config(version = 1)]
-pub const CONFIG_V1: ConfigV1 = ConfigV1 { /* ... */ };
+#[devspec::config(env = dev, version = 1)]
+pub const CONFIG_DEV_V1: Config = Config { port: 8080, tls: None };
 
-#[devspec::config(version = 1.1)]
-pub const CONFIG_V1_1: ConfigV1_1 = ConfigV1_1 { /* ... */ };
+#[devspec::config(env = dev, version = 1.2)]
+pub const CONFIG_DEV: Config = Config { port: 8081, ..CONFIG_DEV_V1 };
 
-#[devspec::config(version = 2)]
-pub const CONFIG: Config = Config { /* ... */ };
+#[devspec::config(env = test, version = 1.2)]
+pub const CONFIG_TEST: Config = Config { port: 0, ..CONFIG_DEV };
+
+#[devspec::config(env = prod, version = 1.2)]
+pub const CONFIG_PROD: Config = Config { port: 8443, tls: Some(TLS), ..CONFIG_DEV };
 ```
 
 ```json
 {
   "_generated_by": "devspec",
   "_note": "Compiled default config from src/_config.rs. Runtime overrides are not shown; editing this file has no effect.",
-  "v1": { "...": "..." },
-  "v1.1": { "...": "..." },
-  "v2": { "...": "..." }
+  "dev": {
+    "v1": { "port": 8080 },
+    "v1.2": { "port": 8081 }
+  },
+  "test": {
+    "v1.2": { "port": 0 }
+  },
+  "prod": {
+    "v1.2": { "port": 8443, "tls": { "...": "..." } }
+  }
 }
 ```
 
-A crate can register either one unversioned `#[devspec::config]` (flat JSON) or multiple configs with distinct version values. Duplicate versions or mixing versioned and unversioned configs in the same crate fail explicitly before touching disk.
+You can also use `version` alone (`"v1"`, `"v1.1"` at root) or `env` alone (`"dev"`, `"prod"` at root). Duplicate `(env, version)` registrations, case-colliding environment names, mixing env and non-env configs in the same crate, or mixing versioned and unversioned configs inside the same environment fail explicitly before touching disk.
 
 ---
 
@@ -171,11 +185,11 @@ A crate can register either one unversioned `#[devspec::config]` (flat JSON) or 
 
 | Item | Purpose |
 | :--- | :--- |
-| `#[devspec::config]` / `#[devspec::config(version = N)]` | Attribute macro on `pub const CONFIG` (or immutable `static`) for link-time discovery via `linkme`, with optional numeric versioning (`"v1"`, `"v2"`, …). |
+| `#[devspec::config]` / `#[devspec::config(version = ..., env = ...)]` | Attribute macro on `pub const CONFIG` (or immutable `static`) for link-time discovery via `linkme`, with optional numeric versioning and environment grouping. |
 | `devspec::generate()` | Writes `config/<crate>.json` for every registered crate and logs success or error gracefully. |
 | `devspec::try_generate()` | Returns `Result<usize, Error>` for explicit error handling. |
 | `devspec::generate_in_folder(path)` | Writes overview files to a custom directory. |
-| `devspec::Error` | Structured error enum (`DuplicateCrateConfig`, `InvalidCrateName`, `SerializeFailed`, `UnrelatedFileConflict`, `Io`). |
+| `devspec::Error` | Structured error enum (`DuplicateCrateConfig`, `InvalidCrateName`, `InvalidEnvironmentName`, `SerializeFailed`, `UnrelatedFileConflict`, `Io`). |
 
 ---
 
