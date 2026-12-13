@@ -452,3 +452,6 @@ fabric.properties
 
 # Bazel local state; can contain downloaded toolchains and server binaries.
 **/.bazel-user-root/
+
+# macOS Finder metadata
+.DS_Store
