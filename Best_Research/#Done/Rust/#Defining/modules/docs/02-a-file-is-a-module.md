@@ -1,4 +1,9 @@
-# A file is already a module
+# 2. A file is already a module
+
+Code: `a_file_is_a_module_examples` in [src/main.rs](../src/main.rs),
+[src/announcer.rs](../src/announcer.rs).
+Previous: [1. `mod` vs `use`](01-mod-vs-use.md).
+Next: [3. Inline and file modules](03-inline-vs-file-modules.md).
 
 In Rust a file is always a module, and the module's name is the file's name.
 This is the language's design, not something a file opts into.
@@ -74,6 +79,20 @@ A file containing an inline module is only worth it when the inner name
 differs from the file name. In this project `printer/src/abc.rs` contains
 `a_namespace_inside_abc`, which gives the path `abc::a_namespace_inside_abc`.
 
+`src/announcer.rs` in this project deliberately keeps the wrapper, so the
+doubled path `announcer::announcer::announce()` can be seen in `main.rs`.
+
+## Can this be switched off?
+
+No. There is no compiler setting that stops a file from being a module. Three
+things come close:
+
+| Approach | What it does | Verdict |
+|---|---|---|
+| `pub use abc::*;` in the parent | Keeps the file as a module but re-exports its contents, so callers never see the extra level. | The idiomatic answer, see [6. Re-exports](06-re-exports.md). |
+| `#[path = "announcer.rs"] mod announcer_file;` | Gives the file's module a different name. The extra level is still there. | Rarely useful. |
+| `include!("announcer.rs");` | Pastes the file's text with no module around it, which is the C# behaviour. | Avoid: editor support and error locations are worse. |
+
 ## Compared with C#
 
 In C# files and namespaces are unrelated. In Rust the module tree mirrors the
@@ -85,8 +104,3 @@ file tree.
 | Wrapper inside the file | required | must be left out |
 | One namespace across several files | yes | no, one file is one module |
 
-See also:
-
-- [mod-vs-use.md](mod-vs-use.md) for what `mod` and `use` each do.
-- [inline-vs-file-modules.md](inline-vs-file-modules.md) for the two ways to
-  write a module.

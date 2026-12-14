@@ -1,6 +1,9 @@
-mod HelloWorld;
-use HelloWorld::HelloWorld;
+mod hello_world;
+use hello_world::hello_world; //same as
+//use crate::hello_world::hello_world;
 
-fn main() {
-    HelloWorld::hello_world();
+
+fn main()
+{
+    hello_world();
 }

@@ -1,4 +1,9 @@
-# The `src/bin` folder: more than one executable
+# 7. Executables: `src/bin` and `examples`
+
+Code: [src/bin/report.rs](../src/bin/report.rs),
+[examples/quick_start.rs](../examples/quick_start.rs).
+Previous: [6. Re-exports](06-re-exports.md).
+Next: [8. Crates and workspaces](08-crates-and-workspaces.md).
 
 A package can build several executables. `src/main.rs` is the first one, and
 every file in `src/bin/` is another.
@@ -91,12 +96,52 @@ name = "report"
 path = "tools/report.rs"
 ```
 
-## When to use it
+## When is a second executable useful?
 
-Use a second executable for programs that share library code but are started
-separately: a server and its admin tool, a server and a background worker, or
-a one-off import script. The main [README.md](README.md) has the full list,
-and compares this with the alternative of one executable with subcommands.
+When you want several programs that share the same library code but are
+started separately:
+
+- **Server plus admin tool.** One binary runs the service, another runs
+  database migrations, seeds data or creates a user. Both use the same models
+  and config code.
+- **Server plus worker.** A web API and a background job processor, deployed as
+  separate processes but built from one codebase.
+- **Main app plus one-off utilities.** An importer, a report generator or a
+  data-fix script that needs the real application logic but should not be part
+  of the main program.
+- **Client and server of the same protocol.** Both share the message types, so
+  they cannot drift apart.
+- **Code generators.** A small program that writes out a config overview or a
+  schema from the same types the main app uses.
+
+### The alternative: one executable with subcommands
+
+Instead of two binaries you can ship one that takes a subcommand, such as
+`app serve` and `app migrate`.
+
+| Choose | When |
+|---|---|
+| One executable with subcommands | The programs are always shipped together and you want a single file to deploy. |
+| Separate executables | They are deployed or run separately, or a tool should not ship to production at all. |
+
+In this demo there is no such need. `report.rs` exists only to show the
+mechanism.
+
+## The `examples` folder
+
+A folder named `examples` next to `src` works like `src/bin`: Cargo finds
+every file in it, and each one has its own `fn main`.
+
+```
+cargo run --example quick_start
+```
+
+| | `src/bin/` | `examples/` |
+|---|---|---|
+| Purpose | Programs that are part of the product | Small programs that show how to use the library |
+| Run with | `cargo run --bin report` | `cargo run --example quick_start` |
+| Installed by `cargo install` | yes | no |
+| Can reach | libraries only | libraries only |
 
 Official reference:
 [Cargo Targets](https://doc.rust-lang.org/cargo/reference/cargo-targets.html)

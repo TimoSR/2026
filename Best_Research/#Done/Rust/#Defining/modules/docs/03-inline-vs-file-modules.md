@@ -1,4 +1,9 @@
-# Modules: the inline form and the file form
+# 3. Modules: the inline form and the file form
+
+Code: `inline_and_file_module_examples` in [src/main.rs](../src/main.rs),
+[printer/src/abc.rs](../printer/src/abc.rs).
+Previous: [2. A file is already a module](02-a-file-is-a-module.md).
+Next: [4. Visibility](04-visibility.md).
 
 A Rust module can be written in two ways. They produce exactly the same
 module; the only difference is where the body is.
@@ -122,5 +127,4 @@ replacing the braces with a semicolon.
 | `public_internal` | inline | nested inside `a_namespace_inside_abc` |
 | `public_double_internal` | inline | nested inside `public_internal` |
 | `private_internal` | inline, private | nested inside `a_namespace_inside_abc` |
-
-See also [mod-vs-use.md](mod-vs-use.md) for what `mod` and `use` each do.
+| `printer::tricks` | file, as a folder | `printer/src/tricks/mod.rs`, a folder so it can hold its `tests` |

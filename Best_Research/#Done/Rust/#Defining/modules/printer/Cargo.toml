@@ -3,6 +3,15 @@ name = "printer"
 version = "0.1.0"
 edition = "2024"
 
+#cargo features: optional parts of the library that a caller switches on
+#`pdf` guards the module printer/src/pdf.rs with #[cfg(feature = "pdf")]
+#nothing is in `default`, so the module is left out unless a caller asks for it
+[features]
+default = []
+pdf = []
 
 [dependencies]
-ink = { path = "../ink" }
+#`workspace = true` takes the version/path from [workspace.dependencies] in the root Cargo.toml
+ink = { workspace = true }
+supplies = { workspace = true }
+printer_macros = { workspace = true }

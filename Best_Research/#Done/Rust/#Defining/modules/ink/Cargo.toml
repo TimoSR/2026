@@ -5,3 +5,9 @@ edition = "2024"
 
 
 [dependencies]
+#`workspace = true` takes the version/path from [workspace.dependencies] in the root Cargo.toml
+supplies = { workspace = true }
+
+#does not build: `printer` already depends on `ink`, so this would be a circle
+#cargo stops with "cyclic package dependency"
+#printer = { workspace = true }

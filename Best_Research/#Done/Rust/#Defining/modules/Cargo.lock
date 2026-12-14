@@ -5,12 +5,16 @@ version = 4
 [[package]]
 name = "ink"
 version = "0.1.0"
+dependencies = [
+ "supplies",
+]
 
 [[package]]
 name = "modules"
 version = "0.1.0"
 dependencies = [
  "printer",
+ "supplies",
 ]
 
 [[package]]
@@ -18,4 +22,14 @@ name = "printer"
 version = "0.1.0"
 dependencies = [
  "ink",
+ "printer_macros",
+ "supplies",
 ]
+
+[[package]]
+name = "printer_macros"
+version = "0.1.0"
+
+[[package]]
+name = "supplies"
+version = "0.1.0"

@@ -1,0 +1,12 @@
+[package]
+name = "printer_macros"
+version = "0.1.0"
+edition = "2024"
+
+#procedural macros need a crate of their own
+#a crate with `proc-macro = true` can export only macros, no functions or types
+#that is why this is not simply a module inside `printer`
+[lib]
+proc-macro = true
+
+[dependencies]

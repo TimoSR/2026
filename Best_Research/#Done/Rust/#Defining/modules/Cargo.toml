@@ -1,14 +1,39 @@
+#this file has two jobs:
+#1. it describes the root package `modules` (the executables and src/lib.rs)
+#2. it describes the workspace: the list of crates that are built together
+
+#------------------------------------------------------------------------------
+#1. the root package                                    docs/07-executables.md
+#------------------------------------------------------------------------------
 [package]
 name = "modules"
 version = "0.1.0"
 edition = "2024"
-#two executables now exist (src/main.rs and src/bin/report.rs)
+#two executables exist (src/main.rs and src/bin/report.rs)
 #this keeps a plain `cargo run` pointing at main.rs
 default-run = "modules"
 
-
-[workspace]
-members = ["printer", "ink"]
-
 [dependencies]
+#`workspace = true` takes the path from [workspace.dependencies] below
+printer = { workspace = true }
+supplies = { workspace = true }
+
+#passes the feature on to the library: `cargo run --features pdf`
+#                                              docs/09-conditional-compilation.md
+[features]
+pdf = ["printer/pdf"]
+
+#------------------------------------------------------------------------------
+#2. the workspace                              docs/08-crates-and-workspaces.md
+#------------------------------------------------------------------------------
+[workspace]
+members = ["printer", "ink", "supplies", "printer_macros"]
+
+#shared dependency versions
+#each dependency is declared once here, and every crate opts in with `{ workspace = true }`
+#without this table every crate lists its own version/path and they drift apart
+[workspace.dependencies]
+ink = { path = "ink" }
 printer = { path = "printer" }
+printer_macros = { path = "printer_macros" }
+supplies = { path = "supplies" }
