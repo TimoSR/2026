@@ -5,7 +5,7 @@ together, written for someone coming from C# or C++.
 
 ## How to read this
 
-The demo is split into ten chapters. Each chapter has a note in `docs/` and
+The demo is split into numbered chapters. Each chapter has a note in `docs/` and
 runnable code, and `cargo run` prints the chapters in the same order.
 
 1. Open [src/main.rs](src/main.rs). Its `fn main` is the table of contents:
@@ -18,6 +18,7 @@ runnable code, and `cargo run` prints the chapters in the same order.
 
 | # | Chapter | Answers | Main code |
 |---|---|---|---|
+| 0 | [Naming module files](docs/00-module-file-naming.md) | Why `name/mod.rs` here, and not the newer `name.rs` form? | `printer/src/tricks/` |
 | 1 | [`mod` vs `use`](docs/01-mod-vs-use.md) | How do I reference another file? | `src/lib.rs`, `src/greeter.rs` |
 | 2 | [A file is already a module](docs/02-a-file-is-a-module.md) | Why must a file not wrap itself in `mod`? | `src/announcer.rs` |
 | 3 | [Inline and file modules](docs/03-inline-vs-file-modules.md) | What is `mod name { }` versus `mod name;`? | `printer/src/abc.rs` |
@@ -29,14 +30,16 @@ runnable code, and `cargo run` prints the chapters in the same order.
 | 9 | [Conditional compilation](docs/09-conditional-compilation.md) | How do platform modules and Cargo features work? | `printer/src/platform.rs`, `printer/src/pdf.rs` |
 | 10 | [Tests](docs/10-tests.md) | Where do tests live, and what can they see? | `printer/src/tricks/tests/`, `printer/tests/` |
 | 11 | [`crate::` and the two crates in one package](docs/11-the-crate-keyword.md) | Why does `crate::` work in one file and not in another? | `src/main.rs`, `src/announcer.rs`, `src/lib.rs` |
+| 12 | [`_mod.rs` and the `#[path]` attribute](docs/12-underscore-mod-and-path.md) | Can the module file be named `_mod.rs`? | `src/lib.rs`, `src/labels/_mod.rs` |
 
 Chapters 1 to 3 are the basics and build on each other. Chapter 11 deepens
-chapter 1 and is best read right after it. The rest can be read in any order.
+chapter 1 and is best read right after it, and chapter 12 is a follow-up to
+chapter 0. The rest can be read in any order.
 
 ## Commands
 
 ```
-cargo run                         runs src/main.rs, prints chapters 1 to 9
+cargo run                         runs src/main.rs, prints the chapters that have code to call
 cargo run --features pdf          the same, with the optional `printer::pdf` module on
 cargo run --bin report            runs the second executable, src/bin/report.rs
 cargo run --example quick_start   runs examples/quick_start.rs
@@ -58,6 +61,7 @@ modules/
 │   ├── glob_collision.rs ch 5   two `use ...::*;` with the same name inside
 │   ├── orphan_rule.rs    ch 8   the orphan rule and its two workarounds
 │   ├── lint_behaviour.rs ch 8   unused `pub` code gives no warning in a library
+│   ├── labels/           ch 12  a module whose file is `_mod.rs`, found through `#[path]`
 │   └── bin/
 │       └── report.rs     ch 7   second executable
 ├── examples/
@@ -65,7 +69,8 @@ modules/
 ├── printer/              the main library crate
 │   ├── Cargo.toml        ch 9   the `pdf` feature
 │   ├── src/
-│   │   ├── lib.rs        ch 6   lists the modules, re-exports, prelude
+│   │   ├── lib.rs        ch 6   table of contents: modules, re-exports, prelude
+│   │   ├── hello_world.rs ch 1  re-exported as `printer::hello_world`
 │   │   ├── abc.rs        ch 3-4 inline modules and visibility
 │   │   ├── helper.rs     ch 1   a plain file module
 │   │   ├── banner.rs     ch 6   private module, flattened with `pub use banner::*;`
@@ -81,6 +86,11 @@ modules/
 ├── supplies/             ch 8   shared types, so `printer` and `ink` need no circular dependency
 └── printer_macros/       ch 8   procedural macro crate
 ```
+
+Every `lib.rs` is a table of contents: it holds only `mod` and `pub use`
+lines, and the logic lives in the module files (see
+[chapter 6](docs/06-re-exports.md)). The one exception is `printer_macros`,
+where the language requires the macro to be in `lib.rs`.
 
 ## Official docs
 

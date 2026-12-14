@@ -1,4 +1,6 @@
 //a procedural macro crate
+//the exception to "lib.rs is only a table of contents":
+//a #[proc_macro] function must be defined in the root of its crate, so the logic has to be here
 //the compiler runs this code while it compiles the crate that calls the macro
 //real macros usually use the `syn` and `quote` crates, this one uses only the built-in api
 use proc_macro;

@@ -87,7 +87,8 @@ The location follows from the file that contains the `mod` line:
 | `src/front_of_house.rs` | `src/front_of_house/hosting.rs` or `src/front_of_house/hosting/mod.rs` |
 
 Only one of the two candidates may exist. `hosting.rs` is the current
-convention; `hosting/mod.rs` is the older one and still works.
+convention; `hosting/mod.rs` is the older one and still works (see
+[0. Naming module files](00-module-file-naming.md)).
 
 The file itself contains only the body. It does not repeat `mod hosting { }`
 around its contents; doing so would create `hosting::hosting`.

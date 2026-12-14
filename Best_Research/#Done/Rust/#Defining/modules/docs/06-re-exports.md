@@ -12,6 +12,44 @@ a public API that differs from its file layout.
 
 All examples below are in `printer/src/lib.rs`.
 
+## `lib.rs` as a table of contents
+
+Every `lib.rs` in this project holds no logic. It contains only two kinds of
+lines:
+
+```rust
+mod cartridge;                    // which files exist
+pub use cartridge::Cartridge;     // what callers get
+```
+
+Reading the file top to bottom therefore shows everything the crate offers.
+
+The modules are private and the items are re-exported, so the file layout
+stays an internal detail: callers write `ink::Cartridge`, not
+`ink::cartridge::Cartridge`, and a file can be renamed or split without
+breaking them.
+
+| Crate | `lib.rs` | Logic lives in |
+|---|---|---|
+| `ink` | [ink/src/lib.rs](../ink/src/lib.rs) | `cartridge.rs`, `level.rs` |
+| `supplies` | [supplies/src/lib.rs](../supplies/src/lib.rs) | `ink_color.rs` |
+| `printer` | [printer/src/lib.rs](../printer/src/lib.rs) | `hello_world.rs` and the other module files |
+| `modules` | [src/lib.rs](../src/lib.rs) | `greeter.rs` and the other module files |
+
+Why people put logic in `lib.rs` anyway: the crate is tiny and a separate
+file feels like ceremony, items in `lib.rs` sit at the crate root without a
+re-export, or the crate started as one file and was never split.
+
+There is one real exception. A `#[proc_macro]` function must be defined in
+the root of its crate, so
+[printer_macros/src/lib.rs](../printer_macros/src/lib.rs) has to contain its
+logic.
+
+A module and a function may share a name. `printer` has a private module
+`hello_world` and re-exports the function `hello_world` from it; modules and
+functions live in separate namespaces, so `printer::hello_world()` is
+unambiguous.
+
 ## Renaming a long path
 
 ```rust

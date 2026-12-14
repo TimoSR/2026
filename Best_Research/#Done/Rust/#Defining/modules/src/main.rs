@@ -10,6 +10,7 @@
 //main.rs only does `use`: every `mod` line lives in a lib.rs (the one exception is below)
 use modules::glob_collision;
 use modules::greeter;
+use modules::labels;
 use modules::orphan_rule;
 use printer;
 use supplies;
@@ -62,6 +63,9 @@ fn main() {
     conditional_compilation_examples(); //docs/09-conditional-compilation.md
     //                                    docs/10-tests.md has nothing to call:
     //                                    run `cargo test --workspace`
+    //                                    docs/11-the-crate-keyword.md deepens chapter 1:
+    //                                    its code is in a_file_is_a_module_examples
+    underscore_mod_examples(); //         docs/12-underscore-mod-and-path.md
 }
 
 fn print_chapter(title: &str) {
@@ -296,4 +300,22 @@ fn conditional_compilation_examples() {
     printer::pdf::export_pdf();
     #[cfg(not(feature = "pdf"))]
     println!("pdf is switched off, try: cargo run --features pdf");
+}
+
+//------------------------------------------------------------------------------
+//12. `_mod.rs` with the path attribute      docs/12-underscore-mod-and-path.md
+//------------------------------------------------------------------------------
+fn underscore_mod_examples() {
+    print_chapter("12. _mod.rs with the path attribute");
+
+    //the module `labels` lives in src/labels/_mod.rs, which rust would not find on its own
+    //src/lib.rs names the file with #[path = "labels/_mod.rs"]
+    //from here nothing is different: the caller cannot tell how the file is named
+    let label_text = labels::paper_label_text("A4");
+    println!("{}", label_text);
+
+    //one level deeper: src/labels/sizes/_mod.rs, named by a second #[path] in labels/_mod.rs
+    let label_size = labels::sizes::LabelSize::ADDRESS_LABEL;
+    let size_text = label_size.size_text();
+    println!("address label: {}", size_text);
 }

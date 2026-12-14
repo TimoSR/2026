@@ -3,6 +3,7 @@
 Code: `a_file_is_a_module_examples` in [src/main.rs](../src/main.rs),
 [src/announcer.rs](../src/announcer.rs), [src/lib.rs](../src/lib.rs).
 Previous: [10. Tests](10-tests.md).
+Next: [12. `_mod.rs` and the `#[path]` attribute](12-underscore-mod-and-path.md).
 Best read right after [1. `mod` vs `use`](01-mod-vs-use.md), which it deepens.
 
 The example in this note is a package with one extra file:

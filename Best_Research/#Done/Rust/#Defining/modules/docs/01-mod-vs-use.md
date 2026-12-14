@@ -2,6 +2,7 @@
 
 Code: `mod_and_use_examples` in [src/main.rs](../src/main.rs),
 [src/lib.rs](../src/lib.rs), [src/greeter.rs](../src/greeter.rs).
+Previous: [0. Naming module files](00-module-file-naming.md).
 Next: [2. A file is already a module](02-a-file-is-a-module.md).
 
 In C# or C++ a new source file becomes part of the project through the build
