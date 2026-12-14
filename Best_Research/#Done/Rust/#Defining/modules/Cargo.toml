@@ -2,6 +2,13 @@
 name = "modules"
 version = "0.1.0"
 edition = "2024"
+#two executables now exist (src/main.rs and src/bin/report.rs)
+#this keeps a plain `cargo run` pointing at main.rs
+default-run = "modules"
 
+
+[workspace]
+members = ["printer", "ink"]
 
 [dependencies]
+printer = { path = "printer" }

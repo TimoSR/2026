@@ -3,5 +3,19 @@
 version = 4
 
 [[package]]
+name = "ink"
+version = "0.1.0"
+
+[[package]]
 name = "modules"
 version = "0.1.0"
+dependencies = [
+ "printer",
+]
+
+[[package]]
+name = "printer"
+version = "0.1.0"
+dependencies = [
+ "ink",
+]
