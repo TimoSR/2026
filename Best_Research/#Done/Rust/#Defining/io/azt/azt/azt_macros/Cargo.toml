@@ -1,0 +1,13 @@
+[package]
+name = "azt_macros"
+version = "0.1.0"
+edition = "2024"
+# The macros read where each token sits in the source file,
+# which `proc_macro` offers since Rust 1.88.
+rust-version = "1.88"
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true

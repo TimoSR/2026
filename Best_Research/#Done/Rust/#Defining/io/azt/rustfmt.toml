@@ -1,0 +1,12 @@
+# These options are unstable, so they only take effect with nightly rustfmt:
+#     cargo +nightly fmt
+# Stable rustfmt prints a warning and ignores them.
+
+# Opening brace of functions, structs, enums, impls and traits on its own line.
+brace_style = "AlwaysNextLine"
+
+# Opening brace of if / else / match / for / while / loop on its own line.
+control_brace_style = "AlwaysNextLine"
+
+# Keep empty bodies as two brace lines instead of collapsing them to `{}`.
+empty_item_single_line = false

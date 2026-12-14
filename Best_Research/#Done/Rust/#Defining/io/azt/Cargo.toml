@@ -1,0 +1,20 @@
+[package]
+name = "azt_demo"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+members = [".", "motion_report", "azt", "azt/azt_macros"]
+default-members = [".", "motion_report", "azt", "azt/azt_macros"]
+
+[dependencies]
+motion_report = { path = "motion_report" }
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
+# Functions end with an explicit `return value;` in this codebase.
+needless_return = "allow"
+# A file lists the crates it uses at its top (`use azt;`).
+single_component_path_imports = "allow"
