@@ -162,7 +162,7 @@ where
         let close = find_matching_closing_brace(template, cursor)
             .ok_or_else(|| invalid_template("unclosed template expression"))?;
 
-        writer.write_all(template[literal_start..cursor].as_bytes())?;
+        write_template_literal(writer, &template[literal_start..cursor])?;
 
         let value = values
             .get(value_index)
@@ -175,7 +175,7 @@ where
         literal_start = cursor;
     }
 
-    writer.write_all(template[literal_start..].as_bytes())?;
+    write_template_literal(writer, &template[literal_start..])?;
 
     if value_index != values.len() {
         return Err(invalid_template("unused template values"));
@@ -184,6 +184,41 @@ where
     writer.write_all(b"\n")?;
 
     Ok(())
+}
+
+/// Writes literal template text, undoing the line wrapping added by `stringify!`.
+///
+/// `stringify!` runs the tokens through the compiler's pretty-printer, which
+/// replaces a space with a line break (plus optional indentation) once a line
+/// gets too wide. Each such break is written back out as the single space it
+/// replaced, so one `<<` line always produces exactly one output line.
+fn write_template_literal<W>(writer: &mut W, literal: &str) -> io::Result<()>
+where
+    W: Write + ?Sized,
+{
+    let bytes = literal.as_bytes();
+    let mut cursor = 0;
+    let mut segment_start = 0;
+
+    while cursor < bytes.len() {
+        if bytes[cursor] != b'\n' {
+            cursor += 1;
+            continue;
+        }
+
+        writer.write_all(&bytes[segment_start..cursor])?;
+        writer.write_all(b" ")?;
+
+        cursor += 1;
+
+        while cursor < bytes.len() && bytes[cursor] == b' ' {
+            cursor += 1;
+        }
+
+        segment_start = cursor;
+    }
+
+    return writer.write_all(&bytes[segment_start..]);
 }
 
 fn invalid_template(message: &'static str) -> io::Error {
