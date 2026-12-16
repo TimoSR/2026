@@ -18,6 +18,10 @@ router_macros = { path = "router/router_macros" }
 [dependencies]
 router = { workspace = true }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [lints]
 workspace = true
 

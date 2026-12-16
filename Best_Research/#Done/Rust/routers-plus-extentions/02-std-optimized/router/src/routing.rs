@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::net::{TcpListener, TcpStream};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
@@ -157,6 +158,8 @@ pub struct Router
     middlewares: Vec<Middleware>,
     services: Services,
     error_handling_enabled: bool,
+    inline_error_handling: bool,
+    has_route_middlewares: bool,
 }
 
 impl Router
@@ -181,17 +184,31 @@ impl Router
             middlewares: Vec::new(),
             services: Services::new(),
             error_handling_enabled: false,
+            inline_error_handling: false,
+            has_route_middlewares: false,
         };
     }
 
-    pub(crate) fn mark_error_handling_enabled(&mut self) -> bool
+    /// Enables built-in error handling. Returns `true` if caller should still register
+    /// legacy middleware layers (needed only when user `.layer(...)` already precedes it).
+    pub(crate) fn enable_error_handling(&mut self) -> bool
     {
         if self.error_handling_enabled
         {
             return false;
         }
         self.error_handling_enabled = true;
+        if self.middlewares.is_empty()
+        {
+            self.inline_error_handling = true;
+            return false;
+        }
         return true;
+    }
+
+    pub(crate) fn needs_request_headers(&self) -> bool
+    {
+        return !self.middlewares.is_empty() || self.has_route_middlewares;
     }
 
     fn upsert_route(
@@ -202,6 +219,10 @@ impl Router
         handler: RouteHandler,
     )
     {
+        if !middlewares.is_empty()
+        {
+            self.has_route_middlewares = true;
+        }
         let static_segment_count = count_static_segments(pattern);
 
         for existing_index in 0..self.routes.len()
@@ -351,7 +372,49 @@ impl Router
 
     pub fn handle(&self, request: &Request) -> Response
     {
+        if self.middlewares.is_empty()
+        {
+            return self.dispatch_with_error_handling(request);
+        }
         return self.run_chain(self.middlewares.len(), request);
+    }
+
+    /// Zero-copy fast path for HTTP servers when no custom middlewares inspect `Request`.
+    pub(crate) fn handle_parts_fast(&self, method: &str, path: &str) -> Response
+    {
+        if !self.inline_error_handling
+        {
+            return self.dispatch_parts(method, path);
+        }
+        let response =
+            match panic::catch_unwind(AssertUnwindSafe(|| self.dispatch_parts(method, path)))
+            {
+                Ok(response) => response,
+                Err(_) => Response::internal_error("internal error"),
+            };
+        if response.status >= 500
+        {
+            eprintln!("request failed: {} {}", response.status, path);
+        }
+        return response;
+    }
+
+    fn dispatch_with_error_handling(&self, request: &Request) -> Response
+    {
+        if !self.inline_error_handling
+        {
+            return self.dispatch(request);
+        }
+        let response = match panic::catch_unwind(AssertUnwindSafe(|| self.dispatch(request)))
+        {
+            Ok(response) => response,
+            Err(_) => Response::internal_error("internal error"),
+        };
+        if response.status >= 500
+        {
+            eprintln!("request failed: {} {}", response.status, request.path);
+        }
+        return response;
     }
 
     // Runs the global middlewares from the outside in, then dispatches to the matching route.
@@ -359,7 +422,7 @@ impl Router
     {
         if remaining == 0
         {
-            return self.dispatch(request);
+            return self.dispatch_with_error_handling(request);
         }
         let middleware = self.middlewares[remaining - 1];
         return middleware(request, &|next_request| {
@@ -390,32 +453,12 @@ impl Router
     {
         let mut best_meta: Option<RouteMatchMeta> = None;
         let mut best_params = CapturedParams::new();
-
-        if let Some(standard) = StandardMethod::from_str_ignore_case(&request.method)
-        {
-            self.standard_trees[standard.index()].find(
-                &request.path,
-                &mut best_meta,
-                &mut best_params,
-            );
-        }
-        else
-        {
-            for (custom_name, tree) in &self.custom_trees
-            {
-                if custom_name.eq_ignore_ascii_case(&request.method)
-                {
-                    tree.find(&request.path, &mut best_meta, &mut best_params);
-                    break;
-                }
-            }
-        }
-
-        if !self.any_method_tree.is_empty()
-        {
-            self.any_method_tree
-                .find(&request.path, &mut best_meta, &mut best_params);
-        }
+        self.find_route(
+            &request.method,
+            &request.path,
+            &mut best_meta,
+            &mut best_params,
+        );
 
         if let Some(matched) = best_meta
         {
@@ -427,6 +470,54 @@ impl Router
             return self.overview();
         }
         return Response::not_found("not found");
+    }
+
+    fn dispatch_parts(&self, method: &str, path: &str) -> Response
+    {
+        let mut best_meta: Option<RouteMatchMeta> = None;
+        let mut best_params = CapturedParams::new();
+        self.find_route(method, path, &mut best_meta, &mut best_params);
+
+        if let Some(matched) = best_meta
+        {
+            let route = &self.routes[matched.route_index];
+            return (route.handler)(&self.services, best_params.as_slice());
+        }
+        if path == "/"
+        {
+            return self.overview();
+        }
+        return Response::not_found("not found");
+    }
+
+    fn find_route<'path>(
+        &self,
+        method: &str,
+        path: &'path str,
+        best_meta: &mut Option<RouteMatchMeta>,
+        best_params: &mut CapturedParams<'path>,
+    )
+    {
+        if let Some(standard) = StandardMethod::from_str_ignore_case(method)
+        {
+            self.standard_trees[standard.index()].find(path, best_meta, best_params);
+        }
+        else
+        {
+            for (custom_name, tree) in &self.custom_trees
+            {
+                if custom_name.eq_ignore_ascii_case(method)
+                {
+                    tree.find(path, best_meta, best_params);
+                    break;
+                }
+            }
+        }
+
+        if !self.any_method_tree.is_empty()
+        {
+            self.any_method_tree.find(path, best_meta, best_params);
+        }
     }
 
     // Lists every registered route pattern, one per line.

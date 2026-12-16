@@ -23,6 +23,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "sync",
 [dependencies]
 router = { workspace = true }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [lints]
 workspace = true
 

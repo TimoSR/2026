@@ -14,6 +14,10 @@ router_original = { package = "router", path = "../01-original/router" }
 router_std_optimized = { package = "router", path = "../02-std-optimized/router" }
 router_tokio_hyper = { package = "router", path = "../03-tokio-hyper/router" }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [lints.clippy]
 explicit_counter_loop = "allow"
 manual_find = "allow"

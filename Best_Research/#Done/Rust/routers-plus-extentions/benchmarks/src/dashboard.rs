@@ -14,6 +14,46 @@ pub fn metrics_json_path() -> PathBuf
     return manifest_dir.join("results").join("extreme_metrics.json");
 }
 
+pub fn save_history_snapshot(metrics_json: &str) -> io::Result<(PathBuf, PathBuf)>
+{
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let history_dir = manifest_dir.join("results").join("history");
+    fs::create_dir_all(&history_dir)?;
+
+    let mut next_number: usize = 1;
+    loop
+    {
+        let prefix = format!("run-{next_number:03}");
+        let mut already_exists = false;
+        if let Ok(entries) = fs::read_dir(&history_dir)
+        {
+            for entry in entries
+            {
+                let Ok(dir_entry) = entry
+                else
+                {
+                    continue;
+                };
+                let name = dir_entry.file_name();
+                if name.to_string_lossy().starts_with(&prefix)
+                {
+                    already_exists = true;
+                    break;
+                }
+            }
+        }
+        if !already_exists
+        {
+            let json_path = history_dir.join(format!("{prefix}.json"));
+            let html_path = history_dir.join(format!("{prefix}.html"));
+            fs::write(&json_path, metrics_json)?;
+            write_dashboard_html(&html_path, metrics_json)?;
+            return Ok((json_path, html_path));
+        }
+        next_number += 1;
+    }
+}
+
 /// Regenerates `benchmarks/results/dashboard.html` from the existing `extreme_metrics.json`.
 pub fn generate_dashboard_from_saved_json() -> io::Result<PathBuf>
 {

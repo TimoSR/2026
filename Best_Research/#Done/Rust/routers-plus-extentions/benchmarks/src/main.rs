@@ -15,6 +15,12 @@ fn main()
         return;
     }
 
+    if args.len() >= 3 && args[1] == "--ab"
+    {
+        bench_suite::run_ab_scorecard(&args[2]);
+        return;
+    }
+
     if args.len() >= 2 && args[1] == "--dashboard"
     {
         match bench_suite::generate_dashboard_from_saved_json()

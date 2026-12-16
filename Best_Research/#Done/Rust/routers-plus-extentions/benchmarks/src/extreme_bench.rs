@@ -78,6 +78,101 @@ pub struct MillionEnduranceResult
     pub buckets: Vec<TrafficBucket>,
 }
 
+/// Fast ~25s A/B scorecard for a single version (`v2` or `v3`) covering:
+/// 1) 502-route single-core (2M) + 20-core Zipfian (20M) dispatch
+/// 2) 1M Live Keep-Alive (64c)
+/// 3) 2M Live Pipelined (depth=16, 64c)
+/// 4) Step Ramp-Up (1->256c)
+/// 5) Slowloris Attack (16c + 32 stalled)
+pub fn run_ab_scorecard(version_code: &str)
+{
+    let (code, label) = match version_code
+    {
+        "v2" | "02-std-optimized" => ("v2", "02-std-optimized"),
+        "v3" | "03-tokio-hyper" => ("v3", "03-tokio-hyper"),
+        other =>
+        {
+            eprintln!("--ab expects v2 or v3, got: {other}");
+            return;
+        }
+    };
+
+    println!("=== A/B SCORECARD: {label} ===");
+    dispatch_bench::run_ab_dispatch(code);
+
+    let mut port: u16 = 3601;
+    if let Some(ka) = run_million_endurance(
+        "ab_1m_keep_alive",
+        "1M Keep-Alive (64c)",
+        code,
+        label,
+        port,
+        EXTREME_ROUTE_COUNT,
+        MILLION_KEEP_ALIVE_TARGET,
+        64,
+        1,
+    )
+    {
+        println!(
+            "SCORECARD | 1M_KEEP_ALIVE  | {:>10.0} req/s | p50={:>4}us p95={:>4}us p99={:>5}us max={:>7}us | err={}",
+            ka.sustained_rps, ka.p50_us, ka.p95_us, ka.p99_us, ka.max_us, ka.errors
+        );
+    }
+    port += 1;
+
+    if let Some(pip) = run_million_endurance(
+        "ab_2m_pipelined",
+        "2M Pipelined (depth=16, 64c)",
+        code,
+        label,
+        port,
+        EXTREME_ROUTE_COUNT,
+        MILLION_PIPELINED_TARGET,
+        64,
+        PIPELINE_DEPTH,
+    )
+    {
+        println!(
+            "SCORECARD | 2M_PIPELINED   | {:>10.0} req/s | p50={:>4}us p95={:>4}us p99={:>5}us max={:>7}us | err={}",
+            pip.sustained_rps, pip.p50_us, pip.p95_us, pip.p99_us, pip.max_us, pip.errors
+        );
+    }
+    port += 1;
+
+    let profiles = traffic::build_known_traffic_profiles();
+    // Index 0 = Step Ramp-Up (1->256c), Index 4 = Slowloris Attack (16c + 32 stalled).
+    for (idx, tag) in [(4usize, "SLOWLORIS     "), (0usize, "RAMP_UP_1_256 ")]
+    {
+        if let Some(g) = run_traffic_graph_against_version(
+            code,
+            label,
+            port,
+            EXTREME_ROUTE_COUNT,
+            &profiles[idx],
+        )
+        {
+            let mut max_us: u64 = 0;
+            for b in &g.buckets
+            {
+                if b.max_us > max_us
+                {
+                    max_us = b.max_us;
+                }
+            }
+            println!(
+                "SCORECARD | {tag} | {:>10.0} req/s | p50={:>4}us p95={:>4}us p99={:>5}us max={:>7}us | err={}",
+                g.avg_rps,
+                g.overall_p50_us,
+                g.overall_p95_us,
+                g.overall_p99_us,
+                max_us,
+                g.total_errors
+            );
+        }
+        port += 1;
+    }
+}
+
 pub fn run_extreme_suite()
 {
     let suite_started = Instant::now();
@@ -285,6 +380,21 @@ pub fn run_extreme_suite()
                 dash_path.display()
             ),
             Err(error) => eprintln!("could not write HTML dashboard: {error}"),
+        }
+        if let Ok(saved_json) = fs::read_to_string(&output_path)
+        {
+            match dashboard::save_history_snapshot(&saved_json)
+            {
+                Ok((hist_json, hist_html)) =>
+                {
+                    println!(
+                        "Archived immutable snapshot to {} and {}",
+                        hist_json.display(),
+                        hist_html.display()
+                    );
+                }
+                Err(error) => eprintln!("could not archive history snapshot: {error}"),
+            }
         }
     }
 }

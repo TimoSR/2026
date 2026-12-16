@@ -71,15 +71,17 @@ Available endpoints on `--serve` servers:
 
 ## Output Files & Interactive Web View
 
-Every `extreme` run prints summary tables + ASCII sparklines to the terminal and writes two files:
+Every `extreme` run prints summary tables + ASCII sparklines to the terminal, updates the latest outputs, **and archives an immutable numbered snapshot** so previous benchmark runs are never overwritten:
 
-- `benchmarks/results/extreme_metrics.json` — complete 250ms bucketed telemetry.
-- `benchmarks/results/dashboard.html` — self-contained, offline-ready interactive HTML dashboard (dark/light toggle, hover crosshairs, all 5 traffic graphs, 1M/2M endurance charts, and route scaling).
+- `benchmarks/results/extreme_metrics.json` — latest run's complete 250ms bucketed telemetry.
+- `benchmarks/results/dashboard.html` — latest run's self-contained, offline-ready interactive HTML dashboard (dark/light toggle, hover crosshairs, all 5 traffic graphs, 1M/2M endurance charts, and route scaling).
+- `benchmarks/results/history/run-NNN.json` & `run-NNN.html` — immutable archived JSON + standalone HTML dashboard for every historical run (e.g. `run-001-baseline.{json,html}`, `run-002.{json,html}`).
 
-Open the web view in your default browser:
+Open the latest web view (or any archived run) in your default browser:
 
 ```powershell
 Start-Process benchmarks\results\dashboard.html
+Start-Process benchmarks\results\history\run-001-baseline.html
 ```
 
 Or regenerate `dashboard.html` from an existing `extreme_metrics.json` without re-running benchmarks:

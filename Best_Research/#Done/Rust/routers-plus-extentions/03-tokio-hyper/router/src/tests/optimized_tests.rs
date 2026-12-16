@@ -316,3 +316,53 @@ fn hyper_server_supports_keep_alive_headers_and_stalled_client_isolation()
     drop(_stalled);
     let _ = server_thread.join();
 }
+
+#[test]
+fn thread_per_core_hyper_server_handles_concurrent_keep_alive_and_shutdown()
+{
+    let listener = match std::net::TcpListener::bind("127.0.0.1:0")
+    {
+        Ok(bound) => bound,
+        Err(error) => panic!("could not bind ephemeral port: {error}"),
+    };
+    let address = match listener.local_addr()
+    {
+        Ok(addr) => addr,
+        Err(error) => panic!("could not read local_addr: {error}"),
+    };
+
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+
+    let server_thread = thread::spawn(move || {
+        let router = Router::default().route_method("GET", "/users/{id}", ok_param);
+        let mut config = ServerConfig::new(&address.to_string());
+        config.worker_threads = 4;
+        config.graceful_shutdown_timeout = Duration::from_secs(1);
+
+        router.serve_std_listener_thread_per_core(listener, config, async {
+            let _ = shutdown_rx.await;
+        });
+    });
+
+    // Open 8 independent connections to spread across all 4 pinned worker threads.
+    for client_id in 0..8
+    {
+        let mut stream = match TcpStream::connect(address)
+        {
+            Ok(conn) => conn,
+            Err(error) => panic!("connect {client_id} failed: {error}"),
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+
+        let request = format!(
+            "GET /users/{client_id} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        );
+        assert!(stream.write_all(request.as_bytes()).is_ok());
+        let response = read_single_http_response(&mut stream);
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(response.ends_with(&format!("\r\n\r\n{client_id}")));
+    }
+
+    let _ = shutdown_tx.send(());
+    let _ = server_thread.join();
+}

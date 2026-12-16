@@ -3,6 +3,7 @@ use std::time::Duration;
 
 /// Explicit configuration for running [`crate::Router::serve_with_config`] or
 /// [`crate::Router::serve_with_config_async`].
+#[derive(Clone)]
 pub struct ServerConfig
 {
     pub address: String,

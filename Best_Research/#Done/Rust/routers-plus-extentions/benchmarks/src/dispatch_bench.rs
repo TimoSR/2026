@@ -404,3 +404,50 @@ pub fn run_extreme_dispatch_millions() -> Vec<DispatchResult>
 
     return all_results;
 }
+
+/// Fast A/B dispatch scorecard for a single version (`v2` or `v3`).
+pub fn run_ab_dispatch(version_code: &str)
+{
+    let cores = match thread::available_parallelism()
+    {
+        Ok(count) => count.get(),
+        Err(_) => 8,
+    };
+    let (single, parallel) = match version_code
+    {
+        "v2" => (
+            measure_router_crate!(
+                router_std_optimized,
+                "02-std-optimized",
+                500,
+                2_000_000,
+                "/api/v1/resource_495/0"
+            ),
+            measure_parallel_millions!(
+                router_std_optimized,
+                "02-std-optimized",
+                500,
+                cores,
+                1_000_000
+            ),
+        ),
+        _ => (
+            measure_router_crate!(
+                router_tokio_hyper,
+                "03-tokio-hyper",
+                500,
+                2_000_000,
+                "/api/v1/resource_495/0"
+            ),
+            measure_parallel_millions!(router_tokio_hyper, "03-tokio-hyper", 500, cores, 1_000_000),
+        ),
+    };
+    println!(
+        "SCORECARD | DISPATCH_1CORE | {:>10.0} req/s | {:.1} ns/req (502 routes)",
+        single.req_per_sec, single.nanos_per_req
+    );
+    println!(
+        "SCORECARD | DISPATCH_20C   | {:>10.0} req/s | {:.1} ns/req (20M Zipfian)",
+        parallel.req_per_sec, parallel.nanos_per_req
+    );
+}

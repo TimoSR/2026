@@ -1,5 +1,5 @@
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::str;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -13,7 +13,11 @@ const INITIAL_READ_BUFFER_BYTES: usize = 8 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_DRAIN_BODY_BYTES: usize = 1024 * 1024;
 const INITIAL_WRITE_BUFFER_BYTES: usize = 8 * 1024;
+const MAX_BATCHED_WRITE_BYTES: usize = 32 * 1024;
 const READ_POLL_SLICE: Duration = Duration::from_millis(250);
+const SATURATED_MAX_REQUESTS_PER_TURN: usize = 128;
+const SATURATED_MAX_TURN_DURATION: Duration = Duration::from_millis(25);
+const SATURATED_IDLE_EVICT_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Per-worker reusable I/O and request buffers (eliminates per-request heap allocations).
 pub(crate) struct WorkerIoBuffers
@@ -39,7 +43,12 @@ impl WorkerIoBuffers
 
 struct ParsedMeta
 {
+    header_start: usize,
     header_end: usize,
+    method_start: usize,
+    method_end: usize,
+    path_start: usize,
+    path_end: usize,
     client_keep_alive: bool,
     content_length: usize,
 }
@@ -81,6 +90,10 @@ pub(crate) fn serve_connection<WaitingCheck>(
     let mut read_pos: usize = 0;
     let mut write_pos: usize = 0;
     let mut requests_served: usize = 0;
+    let conn_started = Instant::now();
+    buffers.write_buf.clear();
+
+    let needs_headers = router.needs_request_headers();
 
     loop
     {
@@ -96,12 +109,38 @@ pub(crate) fn serve_connection<WaitingCheck>(
             &mut write_pos,
             config.keep_alive_timeout,
             requests_served > 0,
+            needs_headers,
             stop_signal,
             &has_waiting_clients,
         )
         {
             ReadStatus::Ready(meta) => meta,
             ReadStatus::Closed => break,
+        };
+
+        let response = if needs_headers
+        {
+            router.handle(&buffers.request)
+        }
+        else
+        {
+            let header_slice = &buffers.read_buf[parsed.header_start..parsed.header_end];
+            let method = match str::from_utf8(&header_slice[parsed.method_start..parsed.method_end])
+            {
+                Ok(text) => text,
+                Err(_) => break,
+            };
+            let path = match str::from_utf8(&header_slice[parsed.path_start..parsed.path_end])
+            {
+                Ok(text) => text,
+                Err(_) => break,
+            };
+            let resp = router.handle_parts_fast(method, path);
+            if config.log_requests
+            {
+                println!("{method} {path} -> {}", resp.status);
+            }
+            resp
         };
 
         read_pos = parsed.header_end;
@@ -134,9 +173,8 @@ pub(crate) fn serve_connection<WaitingCheck>(
         }
 
         requests_served += 1;
-        let response = router.handle(&buffers.request);
 
-        if config.log_requests
+        if needs_headers && config.log_requests
         {
             println!(
                 "{} {} -> {}",
@@ -144,18 +182,47 @@ pub(crate) fn serve_connection<WaitingCheck>(
             );
         }
 
+        // Under saturation (more clients than worker threads), rotate cleanly via an explicit
+        // `Connection: close` response header after a bounded turn so queued clients never starve
+        // and active Keep-Alive sockets are never closed unexpectedly mid-request.
+        let saturated_turn_complete = (requests_served >= SATURATED_MAX_REQUESTS_PER_TURN
+            || conn_started.elapsed() >= SATURATED_MAX_TURN_DURATION)
+            && has_waiting_clients();
+
         let keep_alive = config.keep_alive
             && parsed.client_keep_alive
             && requests_served < config.max_keep_alive_requests
             && !stop_signal.load(Ordering::Relaxed)
-            && !(requests_served >= 512 && has_waiting_clients());
+            && !saturated_turn_complete;
 
-        write_response_buffered(&mut stream, &mut buffers.write_buf, &response, keep_alive);
+        append_response(&mut buffers.write_buf, &response, keep_alive);
+
+        let has_more_pipelined = keep_alive
+            && read_pos < write_pos
+            && buffers.write_buf.len() < MAX_BATCHED_WRITE_BYTES
+            && find_header_end(&buffers.read_buf[read_pos..write_pos]).is_some();
+
+        if !has_more_pipelined
+        {
+            let write_ok = stream.write_all(&buffers.write_buf).is_ok();
+            buffers.write_buf.clear();
+            if !write_ok
+            {
+                break;
+            }
+        }
 
         if !keep_alive
         {
+            let _ = stream.shutdown(Shutdown::Write);
             break;
         }
+    }
+
+    if !buffers.write_buf.is_empty()
+    {
+        let _ = stream.write_all(&buffers.write_buf);
+        buffers.write_buf.clear();
     }
 }
 
@@ -167,6 +234,7 @@ fn read_next_request<WaitingCheck>(
     write_pos: &mut usize,
     idle_timeout: Duration,
     is_keep_alive_idle: bool,
+    store_request: bool,
     stop_signal: &AtomicBool,
     has_waiting_clients: &WaitingCheck,
 ) -> ReadStatus
@@ -179,18 +247,19 @@ where
     {
         if let Some(relative_end) = find_header_end(&buffers.read_buf[*read_pos..*write_pos])
         {
-            let header_end = *read_pos + relative_end;
-            let header_bytes = &buffers.read_buf[*read_pos..header_end];
-            match parse_http_headers(header_bytes, &mut buffers.request, &mut buffers.header_pool)
+            let header_start = *read_pos;
+            let header_end = header_start + relative_end;
+            let header_bytes = &buffers.read_buf[header_start..header_end];
+            match parse_http_headers(
+                header_bytes,
+                header_start,
+                header_end,
+                store_request,
+                &mut buffers.request,
+                &mut buffers.header_pool,
+            )
             {
-                Some((client_keep_alive, content_length)) =>
-                {
-                    return ReadStatus::Ready(ParsedMeta {
-                        header_end,
-                        client_keep_alive,
-                        content_length,
-                    });
-                }
+                Some(meta) => return ReadStatus::Ready(meta),
                 None => return ReadStatus::Closed,
             }
         }
@@ -237,7 +306,10 @@ where
                 {
                     return ReadStatus::Closed;
                 }
-                if is_keep_alive_idle && *read_pos == *write_pos && has_waiting_clients()
+                if is_keep_alive_idle
+                    && *read_pos == *write_pos
+                    && wait_started.elapsed() >= SATURATED_IDLE_EVICT_TIMEOUT
+                    && has_waiting_clients()
                 {
                     return ReadStatus::Closed;
                 }
@@ -325,9 +397,12 @@ fn find_header_end(bytes: &[u8]) -> Option<usize>
 
 fn parse_http_headers(
     header_bytes: &[u8],
+    header_start: usize,
+    header_end: usize,
+    store_request: bool,
     request: &mut Request,
     header_pool: &mut Vec<(String, String)>,
-) -> Option<(bool, usize)>
+) -> Option<ParsedMeta>
 {
     let header_text = str::from_utf8(header_bytes).ok()?;
     let (request_line, rest) = header_text.split_once("\r\n")?;
@@ -343,7 +418,16 @@ fn parse_http_headers(
         None => target,
     };
 
-    request.reset_for_reuse(method, path, header_pool);
+    let base_ptr = header_text.as_ptr() as usize;
+    let method_start = (method.as_ptr() as usize) - base_ptr;
+    let method_end = method_start + method.len();
+    let path_start = (path.as_ptr() as usize) - base_ptr;
+    let path_end = path_start + path.len();
+
+    if store_request
+    {
+        request.reset_for_reuse(method, path, header_pool);
+    }
 
     let mut client_keep_alive = !version.eq_ignore_ascii_case("HTTP/1.0");
     let mut content_length: usize = 0;
@@ -377,11 +461,23 @@ fn parse_http_headers(
                 content_length = parsed_length;
             }
 
-            request.push_header_reusing(name, value, header_pool);
+            if store_request
+            {
+                request.push_header_reusing(name, value, header_pool);
+            }
         }
     }
 
-    return Some((client_keep_alive, content_length));
+    return Some(ParsedMeta {
+        header_start,
+        header_end,
+        method_start,
+        method_end,
+        path_start,
+        path_end,
+        client_keep_alive,
+        content_length,
+    });
 }
 
 fn contains_ascii_token_ignore_case(header_value: &str, token: &str) -> bool
@@ -396,15 +492,8 @@ fn contains_ascii_token_ignore_case(header_value: &str, token: &str) -> bool
     return false;
 }
 
-fn write_response_buffered(
-    stream: &mut TcpStream,
-    write_buf: &mut Vec<u8>,
-    response: &Response,
-    keep_alive: bool,
-)
+fn append_response(write_buf: &mut Vec<u8>, response: &Response, keep_alive: bool)
 {
-    write_buf.clear();
-
     let reason = match response.status
     {
         200 => "OK",
@@ -429,8 +518,6 @@ fn write_response_buffered(
         write_buf.extend_from_slice(b"\r\nConnection: close\r\n\r\n");
     }
     write_buf.extend_from_slice(response.body.as_bytes());
-
-    let _ = stream.write_all(write_buf);
 }
 
 fn push_usize_decimal(output: &mut Vec<u8>, mut value: usize)

@@ -7,7 +7,7 @@ impl Router
     /// Calling this more than once is a no-op.
     pub fn add_error_handling(mut self) -> Router
     {
-        if !self.mark_error_handling_enabled()
+        if !self.enable_error_handling()
         {
             return self;
         }

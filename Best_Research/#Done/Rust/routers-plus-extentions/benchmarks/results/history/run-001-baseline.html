@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Router Extreme Benchmarks — Traffic Graphs &amp; Multi-Million Scale</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #121826;
+      --surface: #0f1523;
+      --border: #253047;
+      --fg: #e5e7eb;
+      --muted: #94a3b8;
+      --primary: #6366f1;
+      --primary-fg: #ffffff;
+      --v2: #10b981;
+      --v3: #3b82f6;
+      --v1: #f59e0b;
+      --danger: #ef4444;
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --surface: #f1f5f9;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --primary: #4f46e5;
+      --primary-fg: #ffffff;
+      --v2: #059669;
+      --v3: #2563eb;
+      --v1: #d97706;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; display: flex; flex-direction: column; gap: 20px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    h1 { margin: 4px 0 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 17px; font-weight: 600; }
+    .subtitle { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill { padding: 5px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); font-size: 12px; color: var(--fg); }
+    button {
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      transition: opacity 0.15s ease;
+    }
+    button:hover { opacity: 0.88; }
+    button.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; }
+    .three-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .card-pad { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .card-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
+    .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin: 4px 0; }
+    .kpi-unit { font-size: 13px; font-weight: 400; color: var(--muted); }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .btn-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .btn-group button { border: none; border-radius: 0; border-right: 1px solid var(--border); }
+    .btn-group button:last-child { border-right: none; }
+    .legend-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
+    .legend-items { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+    .swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+    .dash-swatch { width: 14px; border-top: 2px dashed var(--muted); display: inline-block; }
+    canvas { width: 100%; display: block; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { background: var(--surface); color: var(--muted); font-weight: 600; }
+    tbody tr:last-child td { border-bottom: none; }
+    .mini-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .mini-box { padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; }
+    .mini-box .big { font-size: 15px; font-weight: 700; margin: 2px 0; }
+    .muted { color: var(--muted); }
+    .danger { color: var(--danger); font-weight: 700; }
+    .dispatch-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 860px) { .dispatch-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="mono subtitle">RUST ROUTER BENCHMARKS • --RELEASE (OPT-LEVEL=3) • 500-ROUTE ZIPFIAN API</div>
+        <h1>Extreme Traffic Graphs &amp; Multi-Million Request Benchmarks</h1>
+      </div>
+      <div class="pill-row">
+        <span id="total-reqs-pill" class="pill mono"></span>
+        <span class="pill mono">250ms buckets</span>
+        <button id="theme-toggle">Light Mode</button>
+      </div>
+    </header>
+
+    <section id="kpi-cards" class="kpi-grid"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="row-between">
+          <div>
+            <h2>Suite 2 — Known Production Traffic Graphs (Live TCP)</h2>
+            <p id="graph-subtitle" class="subtitle"></p>
+          </div>
+          <div class="pill-row">
+            <span class="subtitle">Metric:</span>
+            <div class="btn-group">
+              <button data-metric="rps" class="metric-btn active">Throughput (req/s)</button>
+              <button data-metric="p50" class="metric-btn">p50 (µs)</button>
+              <button data-metric="p99" class="metric-btn">p99 (µs)</button>
+              <button data-metric="err" class="metric-btn">Errors</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="graph-tabs" class="tabs"></div>
+
+        <div class="legend-row">
+          <div class="legend-items">
+            <label class="legend-item mono"><input type="checkbox" class="series-toggle" data-series="02-std-optimized" checked /><span class="swatch" style="background:var(--v2)"></span>02-std-optimized</label>
+            <label class="legend-item mono"><input type="checkbox" class="series-toggle" data-series="03-tokio-hyper" checked /><span class="swatch" style="background:var(--v3)"></span>03-tokio-hyper</label>
+            <label class="legend-item mono"><input type="checkbox" class="series-toggle" data-series="01-original" checked /><span class="swatch" style="background:var(--v1)"></span>01-original (capped)</label>
+            <label class="legend-item"><input type="checkbox" id="toggle-load-shape" checked /><span class="dash-swatch"></span><span class="muted">Target Concurrency</span></label>
+          </div>
+          <div id="hover-readout" class="mono muted">Hover chart to inspect exact 250ms bucket values</div>
+        </div>
+      </div>
+
+      <div class="card-pad">
+        <canvas id="traffic-canvas" style="height: 320px;"></canvas>
+        <div class="table-wrap">
+          <table class="mono">
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Total Reqs</th>
+                <th>Avg req/s</th>
+                <th>Peak req/s</th>
+                <th>p50 µs</th>
+                <th>p95 µs</th>
+                <th>p99 µs</th>
+                <th>Errors</th>
+              </tr>
+            </thead>
+            <tbody id="graph-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="card card-pad">
+        <div class="row-between">
+          <div>
+            <h2>Suite 3A — 1M Live HTTP/1.1 Keep-Alive</h2>
+            <p class="subtitle">64 clients, 1 req/RTT, 500-route Zipfian API</p>
+          </div>
+          <span class="pill mono">1M live TCP</span>
+        </div>
+        <canvas id="endurance-1m-canvas" style="height: 220px;"></canvas>
+        <div id="endurance-1m-cards" class="mini-grid mono"></div>
+      </div>
+
+      <div class="card card-pad">
+        <div class="row-between">
+          <div>
+            <h2>Suite 3B — 2M Live HTTP/1.1 Pipelined</h2>
+            <p class="subtitle">64 clients, pipeline depth 16, 500-route Zipfian API</p>
+          </div>
+          <span class="pill mono">2M live TCP</span>
+        </div>
+        <canvas id="endurance-2m-canvas" style="height: 220px;"></canvas>
+        <div id="endurance-2m-cards" class="mini-grid mono"></div>
+      </div>
+    </section>
+
+    <section class="card card-pad">
+      <div class="row-between">
+        <div>
+          <h2>Suite 1 — In-Process Route Scaling &amp; All-Core 20M Flood</h2>
+          <p class="subtitle">Compressed radix tree + HttpMethod + TypeIdHasher stay O(path length) while linear scan collapses</p>
+        </div>
+        <button id="toggle-log-scale" class="mono">Scale: Log</button>
+      </div>
+      <div class="dispatch-grid">
+        <canvas id="dispatch-canvas" style="height: 250px;"></canvas>
+        <div id="dispatch-summary" class="mono" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const RAW = {
+  "dispatch": [
+    {"version":"01-original","mode":"single-core","threads":1,"routes":10,"total_requests":250000,"duration_secs":0.7351,"nanos_per_req":2940.51,"req_per_sec":340077.2},
+    {"version":"02-std-optimized","mode":"single-core","threads":1,"routes":10,"total_requests":2000000,"duration_secs":0.6620,"nanos_per_req":331.00,"req_per_sec":3021187.3},
+    {"version":"03-tokio-hyper","mode":"single-core","threads":1,"routes":10,"total_requests":2000000,"duration_secs":0.6149,"nanos_per_req":307.43,"req_per_sec":3252786.2},
+    {"version":"01-original","mode":"single-core","threads":1,"routes":102,"total_requests":50000,"duration_secs":1.4566,"nanos_per_req":29131.45,"req_per_sec":34327.2},
+    {"version":"02-std-optimized","mode":"single-core","threads":1,"routes":102,"total_requests":2000000,"duration_secs":0.5295,"nanos_per_req":264.74,"req_per_sec":3777261.7},
+    {"version":"03-tokio-hyper","mode":"single-core","threads":1,"routes":102,"total_requests":2000000,"duration_secs":0.4848,"nanos_per_req":242.40,"req_per_sec":4125469.6},
+    {"version":"01-original","mode":"single-core","threads":1,"routes":502,"total_requests":10000,"duration_secs":1.4523,"nanos_per_req":145231.37,"req_per_sec":6885.6},
+    {"version":"02-std-optimized","mode":"single-core","threads":1,"routes":502,"total_requests":2000000,"duration_secs":0.5004,"nanos_per_req":250.21,"req_per_sec":3996655.6},
+    {"version":"03-tokio-hyper","mode":"single-core","threads":1,"routes":502,"total_requests":2000000,"duration_secs":0.4709,"nanos_per_req":235.46,"req_per_sec":4247014.9},
+    {"version":"01-original","mode":"single-core","threads":1,"routes":1002,"total_requests":5000,"duration_secs":1.4330,"nanos_per_req":286600.02,"req_per_sec":3489.2},
+    {"version":"02-std-optimized","mode":"single-core","threads":1,"routes":1002,"total_requests":2000000,"duration_secs":0.6091,"nanos_per_req":304.55,"req_per_sec":3283570.3},
+    {"version":"03-tokio-hyper","mode":"single-core","threads":1,"routes":1002,"total_requests":2000000,"duration_secs":0.5483,"nanos_per_req":274.13,"req_per_sec":3647923.6},
+    {"version":"02-std-optimized","mode":"20-core-zipfian","threads":20,"routes":502,"total_requests":20000000,"duration_secs":0.5112,"nanos_per_req":25.56,"req_per_sec":39119896.2},
+    {"version":"03-tokio-hyper","mode":"20-core-zipfian","threads":20,"routes":502,"total_requests":20000000,"duration_secs":0.5249,"nanos_per_req":26.25,"req_per_sec":38099447.2}
+  ],
+  "graphs": [
+    {"graph_id":"ramp_up","graph_name":"Step Ramp-Up (Saturation Knee)","version":"01-original","total_requests":7868,"total_errors":4252,"duration_secs":9.006,"avg_rps":873.7,"peak_rps":4344.0,"p50_us":2080,"p95_us":6784,"p99_us":19456,"buckets":[{"t":250,"c":1,"s":0,"n":13,"rps":52.0,"err":0,"p50":19456,"p95":19712,"p99":19712,"max":19952},{"t":500,"c":1,"s":0,"n":11,"rps":44.0,"err":0,"p50":18944,"p95":22272,"p99":22272,"max":22320},{"t":750,"c":1,"s":0,"n":13,"rps":52.0,"err":0,"p50":18944,"p95":19712,"p99":19712,"max":19751},{"t":1000,"c":1,"s":0,"n":12,"rps":48.0,"err":0,"p50":19456,"p95":19968,"p99":19968,"max":20014},{"t":1250,"c":1,"s":0,"n":12,"rps":48.0,"err":0,"p50":19200,"p95":19712,"p99":19712,"max":19865},{"t":1500,"c":1,"s":0,"n":12,"rps":48.0,"err":0,"p50":18944,"p95":19456,"p99":19456,"max":19604},{"t":1750,"c":4,"s":0,"n":262,"rps":1048.0,"err":0,"p50":646,"p95":19200,"p99":20224,"max":21113},{"t":2000,"c":4,"s":0,"n":78,"rps":312.0,"err":0,"p50":17920,"p95":21504,"p99":21760,"max":22008},{"t":2250,"c":4,"s":0,"n":48,"rps":192.0,"err":0,"p50":18432,"p95":19712,"p99":22528,"max":22686},{"t":2500,"c":4,"s":0,"n":58,"rps":232.0,"err":0,"p50":18432,"p95":20224,"p99":20992,"max":21214},{"t":2750,"c":4,"s":0,"n":106,"rps":424.0,"err":0,"p50":1248,"p95":19968,"p99":20992,"max":21146},{"t":3000,"c":4,"s":0,"n":144,"rps":576.0,"err":0,"p50":1216,"p95":19456,"p99":20224,"max":20397},{"t":3250,"c":8,"s":0,"n":445,"rps":1780.0,"err":0,"p50":2976,"p95":5424,"p99":6496,"max":6767},{"t":3500,"c":8,"s":0,"n":520,"rps":2080.0,"err":0,"p50":2704,"p95":5696,"p99":6656,"max":7910},{"t":3750,"c":8,"s":0,"n":1086,"rps":4344.0,"err":0,"p50":1520,"p95":2256,"p99":2960,"max":4346},{"t":4000,"c":8,"s":0,"n":881,"rps":3524.0,"err":0,"p50":1680,"p95":3472,"p99":4528,"max":6429},{"t":4250,"c":8,"s":0,"n":537,"rps":2148.0,"err":0,"p50":2480,"p95":4960,"p99":8032,"max":10213},{"t":4500,"c":8,"s":0,"n":358,"rps":1432.0,"err":0,"p50":3648,"p95":6800,"p99":7872,"max":8512},{"t":4750,"c":8,"s":0,"n":574,"rps":2296.0,"err":0,"p50":2464,"p95":5152,"p99":6688,"max":7002},{"t":5000,"c":8,"s":0,"n":692,"rps":2768.0,"err":0,"p50":2080,"p95":4016,"p99":5056,"max":5864},{"t":5250,"c":8,"s":0,"n":623,"rps":2492.0,"err":0,"p50":2304,"p95":4304,"p99":4976,"max":5837},{"t":5500,"c":8,"s":0,"n":503,"rps":2012.0,"err":1,"p50":3056,"p95":4864,"p99":6544,"max":7879},{"t":5750,"c":8,"s":0,"n":292,"rps":1168.0,"err":53,"p50":3488,"p95":8848,"p99":21504,"max":24078},{"t":6000,"c":8,"s":0,"n":3,"rps":12.0,"err":359,"p50":4352,"p95":18944,"p99":18944,"max":19014},{"t":6250,"c":8,"s":0,"n":0,"rps":0.0,"err":352,"p50":0,"p95":0,"p99":0,"max":0},{"t":6500,"c":8,"s":0,"n":3,"rps":12.0,"err":317,"p50":19200,"p95":20992,"p99":20992,"max":21002},{"t":6750,"c":8,"s":0,"n":0,"rps":0.0,"err":362,"p50":0,"p95":0,"p99":0,"max":0},{"t":7000,"c":8,"s":0,"n":0,"rps":0.0,"err":326,"p50":0,"p95":0,"p99":0,"max":0},{"t":7250,"c":8,"s":0,"n":0,"rps":0.0,"err":344,"p50":0,"p95":0,"p99":0,"max":0},{"t":7500,"c":8,"s":0,"n":38,"rps":152.0,"err":296,"p50":1616,"p95":18432,"p99":19968,"max":20164},{"t":7750,"c":8,"s":0,"n":543,"rps":2172.0,"err":155,"p50":1664,"p95":2336,"p99":2768,"max":19698},{"t":8000,"c":8,"s":0,"n":0,"rps":0.0,"err":318,"p50":0,"p95":0,"p99":0,"max":0},{"t":8250,"c":8,"s":0,"n":0,"rps":0.0,"err":369,"p50":0,"p95":0,"p99":0,"max":0},{"t":8500,"c":8,"s":0,"n":0,"rps":0.0,"err":336,"p50":0,"p95":0,"p99":0,"max":0},{"t":8750,"c":8,"s":0,"n":1,"rps":4.0,"err":343,"p50":20736,"p95":20736,"p99":20736,"max":20907},{"t":9000,"c":8,"s":0,"n":0,"rps":0.0,"err":321,"p50":0,"p95":0,"p99":0,"max":0}]},
+    {"graph_id":"ramp_up","graph_name":"Step Ramp-Up (Saturation Knee)","version":"02-std-optimized","total_requests":1421699,"total_errors":3,"duration_secs":9.482,"avg_rps":149943.2,"peak_rps":225012.0,"p50_us":86,"p95_us":183,"p99_us":370,"buckets":[{"t":250,"c":1,"s":0,"n":5582,"rps":22328.0,"err":0,"p50":35,"p95":85,"p99":157,"max":577},{"t":500,"c":1,"s":0,"n":4953,"rps":19812.0,"err":0,"p50":41,"p95":101,"p99":167,"max":432},{"t":750,"c":1,"s":0,"n":4854,"rps":19416.0,"err":0,"p50":40,"p95":100,"p99":157,"max":568},{"t":1000,"c":1,"s":0,"n":5124,"rps":20496.0,"err":0,"p50":35,"p95":103,"p99":130,"max":686},{"t":1250,"c":1,"s":0,"n":5875,"rps":23500.0,"err":0,"p50":34,"p95":77,"p99":130,"max":747},{"t":1500,"c":1,"s":0,"n":4814,"rps":19256.0,"err":0,"p50":39,"p95":103,"p99":192,"max":1753},{"t":1750,"c":4,"s":0,"n":17888,"rps":71552.0,"err":0,"p50":46,"p95":88,"p99":226,"max":1471},{"t":2000,"c":4,"s":0,"n":20897,"rps":83588.0,"err":0,"p50":42,"p95":73,"p99":99,"max":663},{"t":2250,"c":4,"s":0,"n":21190,"rps":84760.0,"err":0,"p50":41,"p95":71,"p99":96,"max":1081},{"t":2500,"c":4,"s":0,"n":19965,"rps":79860.0,"err":0,"p50":44,"p95":78,"p99":111,"max":1218},{"t":2750,"c":4,"s":0,"n":20649,"rps":82596.0,"err":0,"p50":43,"p95":73,"p99":97,"max":884},{"t":3000,"c":4,"s":0,"n":21568,"rps":86272.0,"err":0,"p50":41,"p95":68,"p99":87,"max":1675},{"t":3250,"c":16,"s":0,"n":51716,"rps":206864.0,"err":0,"p50":73,"p95":102,"p99":127,"max":2278},{"t":3500,"c":16,"s":0,"n":52340,"rps":209360.0,"err":0,"p50":73,"p95":102,"p99":131,"max":459},{"t":3750,"c":16,"s":0,"n":52182,"rps":208728.0,"err":0,"p50":73,"p95":103,"p99":132,"max":2915},{"t":4000,"c":16,"s":0,"n":52324,"rps":209296.0,"err":0,"p50":73,"p95":102,"p99":129,"max":2554},{"t":4250,"c":16,"s":0,"n":52524,"rps":210096.0,"err":0,"p50":73,"p95":102,"p99":129,"max":3997},{"t":4500,"c":16,"s":0,"n":52502,"rps":210008.0,"err":0,"p50":72,"p95":103,"p99":133,"max":2631},{"t":4750,"c":64,"s":0,"n":56253,"rps":225012.0,"err":0,"p50":86,"p95":126,"p99":312,"max":1188548},{"t":5000,"c":64,"s":0,"n":54418,"rps":217672.0,"err":0,"p50":78,"p95":112,"p99":265,"max":1022684},{"t":5250,"c":64,"s":0,"n":52904,"rps":211616.0,"err":0,"p50":79,"p95":115,"p99":254,"max":786107},{"t":5500,"c":64,"s":0,"n":48702,"rps":194808.0,"err":0,"p50":79,"p95":117,"p99":178,"max":536426},{"t":5750,"c":64,"s":0,"n":49970,"rps":199880.0,"err":0,"p50":84,"p95":158,"p99":336,"max":487683},{"t":6000,"c":64,"s":0,"n":54954,"rps":219816.0,"err":0,"p50":96,"p95":161,"p99":576,"max":490186},{"t":6250,"c":128,"s":0,"n":53617,"rps":214468.0,"err":0,"p50":110,"p95":228,"p99":406,"max":413991},{"t":6500,"c":128,"s":0,"n":52716,"rps":210864.0,"err":0,"p50":110,"p95":211,"p99":624,"max":626164},{"t":6750,"c":128,"s":0,"n":52025,"rps":208100.0,"err":0,"p50":109,"p95":189,"p99":468,"max":534403},{"t":7000,"c":128,"s":0,"n":53130,"rps":212520.0,"err":0,"p50":123,"p95":239,"p99":425,"max":309325},{"t":7250,"c":128,"s":0,"n":54037,"rps":216148.0,"err":0,"p50":113,"p95":199,"p99":495,"max":469134},{"t":7500,"c":128,"s":0,"n":53488,"rps":213952.0,"err":0,"p50":112,"p95":195,"p99":522,"max":331517},{"t":7750,"c":256,"s":0,"n":52213,"rps":208852.0,"err":0,"p50":119,"p95":343,"p99":719,"max":996317},{"t":8000,"c":256,"s":0,"n":53613,"rps":214452.0,"err":0,"p50":112,"p95":183,"p99":442,"max":857262},{"t":8250,"c":256,"s":0,"n":53476,"rps":213904.0,"err":2,"p50":99,"p95":175,"p99":541,"max":646808},{"t":8500,"c":256,"s":0,"n":52549,"rps":210196.0,"err":1,"p50":115,"p95":222,"p99":386,"max":218018},{"t":8750,"c":256,"s":0,"n":52293,"rps":209172.0,"err":0,"p50":113,"p95":350,"p99":908,"max":466792},{"t":9000,"c":256,"s":0,"n":54394,"rps":217576.0,"err":0,"p50":105,"p95":186,"p99":440,"max":165410}]},
+    {"graph_id":"ramp_up","graph_name":"Step Ramp-Up (Saturation Knee)","version":"03-tokio-hyper","total_requests":742455,"total_errors":0,"duration_secs":9.009,"avg_rps":82410.0,"peak_rps":114940.0,"p50_us":539,"p95_us":3280,"p99_us":4624,"buckets":[{"t":250,"c":1,"s":0,"n":5322,"rps":21288.0,"err":0,"p50":39,"p95":81,"p99":125,"max":868},{"t":500,"c":1,"s":0,"n":5228,"rps":20912.0,"err":0,"p50":41,"p95":82,"p99":116,"max":371},{"t":750,"c":1,"s":0,"n":6016,"rps":24064.0,"err":0,"p50":37,"p95":64,"p99":93,"max":399},{"t":1000,"c":1,"s":0,"n":5945,"rps":23780.0,"err":0,"p50":37,"p95":65,"p99":108,"max":348},{"t":1250,"c":1,"s":0,"n":5946,"rps":23784.0,"err":0,"p50":37,"p95":65,"p99":104,"max":394},{"t":1500,"c":1,"s":0,"n":5812,"rps":23248.0,"err":0,"p50":38,"p95":67,"p99":110,"max":522},{"t":1750,"c":4,"s":0,"n":16393,"rps":65572.0,"err":0,"p50":54,"p95":98,"p99":149,"max":452},{"t":2000,"c":4,"s":0,"n":15984,"rps":63936.0,"err":0,"p50":56,"p95":104,"p99":155,"max":448},{"t":2250,"c":4,"s":0,"n":15978,"rps":63912.0,"err":0,"p50":56,"p95":103,"p99":149,"max":522},{"t":2500,"c":4,"s":0,"n":17333,"rps":69332.0,"err":0,"p50":53,"p95":90,"p99":131,"max":608},{"t":2750,"c":4,"s":0,"n":17578,"rps":70312.0,"err":0,"p50":52,"p95":88,"p99":127,"max":426},{"t":3000,"c":4,"s":0,"n":16521,"rps":66084.0,"err":0,"p50":55,"p95":98,"p99":144,"max":459},{"t":3250,"c":16,"s":0,"n":23215,"rps":92860.0,"err":0,"p50":165,"p95":271,"p99":335,"max":1277},{"t":3500,"c":16,"s":0,"n":22964,"rps":91856.0,"err":0,"p50":169,"p95":276,"p99":338,"max":1097},{"t":3750,"c":16,"s":0,"n":23183,"rps":92732.0,"err":0,"p50":169,"p95":271,"p99":323,"max":837},{"t":4000,"c":16,"s":0,"n":22826,"rps":91304.0,"err":0,"p50":170,"p95":278,"p99":338,"max":638},{"t":4250,"c":16,"s":0,"n":22663,"rps":90652.0,"err":0,"p50":171,"p95":280,"p99":344,"max":1618},{"t":4500,"c":16,"s":0,"n":22728,"rps":90912.0,"err":0,"p50":170,"p95":276,"p99":339,"max":838},{"t":4750,"c":64,"s":0,"n":28735,"rps":114940.0,"err":0,"p50":510,"p95":960,"p99":1200,"max":3687},{"t":5000,"c":64,"s":0,"n":28001,"rps":112004.0,"err":0,"p50":533,"p95":1016,"p99":1312,"max":2518},{"t":5250,"c":64,"s":0,"n":28039,"rps":112156.0,"err":0,"p50":534,"p95":1008,"p99":1280,"max":2563},{"t":5500,"c":64,"s":0,"n":28201,"rps":112804.0,"err":0,"p50":530,"p95":1002,"p99":1248,"max":3245},{"t":5750,"c":64,"s":0,"n":28571,"rps":114284.0,"err":0,"p50":522,"p95":991,"p99":1232,"max":2764},{"t":6000,"c":64,"s":0,"n":27849,"rps":111396.0,"err":0,"p50":534,"p95":1024,"p99":1280,"max":2394},{"t":6250,"c":128,"s":0,"n":26124,"rps":104496.0,"err":0,"p50":1152,"p95":2128,"p99":2672,"max":7444},{"t":6500,"c":128,"s":0,"n":27071,"rps":108284.0,"err":0,"p50":1120,"p95":2016,"p99":2496,"max":4596},{"t":6750,"c":128,"s":0,"n":26667,"rps":106668.0,"err":0,"p50":1152,"p95":2064,"p99":2560,"max":4082},{"t":7000,"c":128,"s":0,"n":26034,"rps":104136.0,"err":0,"p50":1168,"p95":2176,"p99":2736,"max":4367},{"t":7250,"c":128,"s":0,"n":26200,"rps":104800.0,"err":0,"p50":1168,"p95":2096,"p99":2608,"max":4050},{"t":7500,"c":128,"s":0,"n":26238,"rps":104952.0,"err":0,"p50":1152,"p95":2128,"p99":2592,"max":4249},{"t":7750,"c":256,"s":0,"n":24442,"rps":97768.0,"err":0,"p50":2416,"p95":4528,"p99":5664,"max":25196},{"t":8000,"c":256,"s":0,"n":22098,"rps":88392.0,"err":0,"p50":2736,"p95":5072,"p99":6560,"max":10764},{"t":8250,"c":256,"s":0,"n":23374,"rps":93496.0,"err":0,"p50":2624,"p95":4736,"p99":5856,"max":8080},{"t":8500,"c":256,"s":0,"n":24586,"rps":98344.0,"err":0,"p50":2512,"p95":4448,"p99":5248,"max":7740},{"t":8750,"c":256,"s":0,"n":24368,"rps":97472.0,"err":0,"p50":2528,"p95":4512,"p99":5440,"max":7407},{"t":9000,"c":256,"s":0,"n":24222,"rps":96888.0,"err":0,"p50":2512,"p95":4640,"p99":5792,"max":8226}]},
+    {"graph_id":"flash_crowd","graph_name":"Flash Crowd / Viral Spike","version":"01-original","total_requests":562,"total_errors":10135,"duration_secs":8.003,"avg_rps":70.2,"peak_rps":832.0,"p50_us":2304,"p95_us":18944,"p99_us":21760,"buckets":[{"t":250,"c":8,"s":0,"n":26,"rps":104.0,"err":301,"p50":6160,"p95":22016,"p99":23040,"max":23114},{"t":500,"c":8,"s":0,"n":1,"rps":4.0,"err":310,"p50":20480,"p95":20480,"p99":20480,"max":20496},{"t":750,"c":8,"s":0,"n":0,"rps":0.0,"err":314,"p50":0,"p95":0,"p99":0,"max":0},{"t":1000,"c":8,"s":0,"n":1,"rps":4.0,"err":345,"p50":12848,"p95":12848,"p99":12848,"max":12853},{"t":1250,"c":8,"s":0,"n":0,"rps":0.0,"err":330,"p50":0,"p95":0,"p99":0,"max":0},{"t":1500,"c":8,"s":0,"n":0,"rps":0.0,"err":331,"p50":0,"p95":0,"p99":0,"max":0},{"t":1750,"c":8,"s":0,"n":0,"rps":0.0,"err":336,"p50":0,"p95":0,"p99":0,"max":0},{"t":2000,"c":8,"s":0,"n":0,"rps":0.0,"err":324,"p50":0,"p95":0,"p99":0,"max":0},{"t":2250,"c":8,"s":0,"n":0,"rps":0.0,"err":337,"p50":0,"p95":0,"p99":0,"max":0},{"t":2500,"c":8,"s":0,"n":0,"rps":0.0,"err":338,"p50":0,"p95":0,"p99":0,"max":0},{"t":2750,"c":8,"s":0,"n":0,"rps":0.0,"err":317,"p50":0,"p95":0,"p99":0,"max":0},{"t":3000,"c":8,"s":0,"n":208,"rps":832.0,"err":229,"p50":1792,"p95":3232,"p99":10720,"max":13223},{"t":3250,"c":8,"s":0,"n":97,"rps":388.0,"err":273,"p50":1872,"p95":19968,"p99":22784,"max":22841},{"t":3500,"c":8,"s":0,"n":3,"rps":12.0,"err":315,"p50":19456,"p95":20224,"p99":20224,"max":20235},{"t":3750,"c":8,"s":0,"n":0,"rps":0.0,"err":281,"p50":0,"p95":0,"p99":0,"max":0},{"t":4000,"c":8,"s":0,"n":154,"rps":616.0,"err":236,"p50":2880,"p95":8176,"p99":11568,"max":11897},{"t":4250,"c":8,"s":0,"n":54,"rps":216.0,"err":303,"p50":2016,"p95":6352,"p99":20224,"max":20441},{"t":4500,"c":8,"s":0,"n":0,"rps":0.0,"err":313,"p50":0,"p95":0,"p99":0,"max":0},{"t":4750,"c":8,"s":0,"n":0,"rps":0.0,"err":327,"p50":0,"p95":0,"p99":0,"max":0},{"t":5000,"c":8,"s":0,"n":0,"rps":0.0,"err":306,"p50":0,"p95":0,"p99":0,"max":0},{"t":5250,"c":8,"s":0,"n":0,"rps":0.0,"err":317,"p50":0,"p95":0,"p99":0,"max":0},{"t":5500,"c":8,"s":0,"n":0,"rps":0.0,"err":333,"p50":0,"p95":0,"p99":0,"max":0},{"t":5750,"c":8,"s":0,"n":0,"rps":0.0,"err":312,"p50":0,"p95":0,"p99":0,"max":0},{"t":6000,"c":8,"s":0,"n":16,"rps":64.0,"err":268,"p50":6896,"p95":22016,"p99":22016,"max":22103},{"t":6250,"c":8,"s":0,"n":0,"rps":0.0,"err":337,"p50":0,"p95":0,"p99":0,"max":0},{"t":6500,"c":8,"s":0,"n":0,"rps":0.0,"err":363,"p50":0,"p95":0,"p99":0,"max":0},{"t":6750,"c":8,"s":0,"n":0,"rps":0.0,"err":353,"p50":0,"p95":0,"p99":0,"max":0},{"t":7000,"c":8,"s":0,"n":2,"rps":8.0,"err":360,"p50":19200,"p95":21760,"p99":21760,"max":21800},{"t":7250,"c":8,"s":0,"n":0,"rps":0.0,"err":364,"p50":0,"p95":0,"p99":0,"max":0},{"t":7500,"c":8,"s":0,"n":0,"rps":0.0,"err":306,"p50":0,"p95":0,"p99":0,"max":0},{"t":7750,"c":8,"s":0,"n":0,"rps":0.0,"err":336,"p50":0,"p95":0,"p99":0,"max":0},{"t":8000,"c":8,"s":0,"n":0,"rps":0.0,"err":320,"p50":0,"p95":0,"p99":0,"max":0}]},
+    {"graph_id":"flash_crowd","graph_name":"Flash Crowd / Viral Spike","version":"02-std-optimized","total_requests":1393054,"total_errors":0,"duration_secs":8.009,"avg_rps":173934.9,"peak_rps":220644.0,"p50_us":84,"p95_us":205,"p99_us":384,"buckets":[{"t":250,"c":8,"s":0,"n":31164,"rps":124656.0,"err":0,"p50":58,"p95":93,"p99":134,"max":3106},{"t":500,"c":8,"s":0,"n":31040,"rps":124160.0,"err":0,"p50":59,"p95":90,"p99":114,"max":575},{"t":750,"c":8,"s":0,"n":31519,"rps":126076.0,"err":0,"p50":57,"p95":89,"p99":110,"max":2569},{"t":1000,"c":8,"s":0,"n":32332,"rps":129328.0,"err":0,"p50":58,"p95":85,"p99":108,"max":668},{"t":1250,"c":8,"s":0,"n":33115,"rps":132460.0,"err":0,"p50":57,"p95":82,"p99":100,"max":1123},{"t":1500,"c":8,"s":0,"n":32313,"rps":129252.0,"err":0,"p50":58,"p95":84,"p99":105,"max":1204},{"t":1750,"c":8,"s":0,"n":33774,"rps":135096.0,"err":0,"p50":56,"p95":82,"p99":93,"max":799},{"t":2000,"c":8,"s":0,"n":34158,"rps":136632.0,"err":0,"p50":54,"p95":82,"p99":98,"max":1537},{"t":2250,"c":128,"s":0,"n":53708,"rps":214832.0,"err":0,"p50":90,"p95":130,"p99":466,"max":618317},{"t":2500,"c":128,"s":0,"n":55161,"rps":220644.0,"err":0,"p50":98,"p95":154,"p99":490,"max":216909},{"t":2750,"c":128,"s":0,"n":53210,"rps":212840.0,"err":0,"p50":144,"p95":390,"p99":605,"max":511753},{"t":3000,"c":128,"s":0,"n":52061,"rps":208244.0,"err":0,"p50":127,"p95":327,"p99":540,"max":489419},{"t":3250,"c":128,"s":0,"n":52037,"rps":208148.0,"err":0,"p50":114,"p95":212,"p99":416,"max":463640},{"t":3500,"c":128,"s":0,"n":54870,"rps":219480.0,"err":0,"p50":108,"p95":222,"p99":439,"max":462283},{"t":3750,"c":128,"s":0,"n":54761,"rps":219044.0,"err":0,"p50":106,"p95":230,"p99":520,"max":305454},{"t":4000,"c":128,"s":0,"n":53684,"rps":214736.0,"err":0,"p50":110,"p95":232,"p99":458,"max":443410},{"t":4250,"c":128,"s":0,"n":54710,"rps":218840.0,"err":0,"p50":113,"p95":231,"p99":414,"max":434251},{"t":4500,"c":128,"s":0,"n":54835,"rps":219340.0,"err":0,"p50":106,"p95":231,"p99":531,"max":257879},{"t":4750,"c":48,"s":0,"n":54332,"rps":217328.0,"err":0,"p50":95,"p95":151,"p99":502,"max":149263},{"t":5000,"c":48,"s":0,"n":54867,"rps":219468.0,"err":0,"p50":97,"p95":155,"p99":577,"max":166148},{"t":5250,"c":48,"s":0,"n":54113,"rps":216452.0,"err":0,"p50":97,"p95":154,"p99":607,"max":103965},{"t":5500,"c":48,"s":0,"n":54350,"rps":217400.0,"err":0,"p50":100,"p95":155,"p99":515,"max":101885},{"t":5750,"c":48,"s":0,"n":52553,"rps":210212.0,"err":0,"p50":97,"p95":202,"p99":434,"max":110121},{"t":6000,"c":48,"s":0,"n":54433,"rps":217732.0,"err":0,"p50":95,"p95":154,"p99":424,"max":108455},{"t":6250,"c":8,"s":0,"n":31691,"rps":126764.0,"err":0,"p50":57,"p95":91,"p99":121,"max":3315},{"t":6500,"c":8,"s":0,"n":33956,"rps":135824.0,"err":0,"p50":54,"p95":84,"p99":100,"max":1104},{"t":6750,"c":8,"s":0,"n":34463,"rps":137852.0,"err":0,"p50":53,"p95":82,"p99":97,"max":2143},{"t":7000,"c":8,"s":0,"n":34915,"rps":139660.0,"err":0,"p50":54,"p95":77,"p99":90,"max":1467},{"t":7250,"c":8,"s":0,"n":34728,"rps":138912.0,"err":0,"p50":54,"p95":77,"p99":92,"max":2343},{"t":7500,"c":8,"s":0,"n":34110,"rps":136440.0,"err":0,"p50":55,"p95":78,"p99":92,"max":864},{"t":7750,"c":8,"s":0,"n":34000,"rps":136000.0,"err":0,"p50":54,"p95":82,"p99":101,"max":2557},{"t":8000,"c":8,"s":0,"n":32091,"rps":128364.0,"err":0,"p50":57,"p95":90,"p99":113,"max":996}]},
+    {"graph_id":"flash_crowd","graph_name":"Flash Crowd / Viral Spike","version":"03-tokio-hyper","total_requests":767116,"total_errors":0,"duration_secs":8.009,"avg_rps":95784.9,"peak_rps":113228.0,"p50_us":316,"p95_us":1712,"p99_us":2256,"buckets":[{"t":250,"c":8,"s":0,"n":20489,"rps":81956.0,"err":0,"p50":91,"p95":155,"p99":198,"max":486},{"t":500,"c":8,"s":0,"n":20807,"rps":83228.0,"err":0,"p50":90,"p95":154,"p99":196,"max":495},{"t":750,"c":8,"s":0,"n":21295,"rps":85180.0,"err":0,"p50":88,"p95":148,"p99":196,"max":1288},{"t":1000,"c":8,"s":0,"n":21346,"rps":85384.0,"err":0,"p50":88,"p95":146,"p99":187,"max":740},{"t":1250,"c":8,"s":0,"n":20863,"rps":83452.0,"err":0,"p50":89,"p95":149,"p99":202,"max":925},{"t":1500,"c":8,"s":0,"n":21031,"rps":84124.0,"err":0,"p50":89,"p95":148,"p99":190,"max":497},{"t":1750,"c":8,"s":0,"n":21092,"rps":84368.0,"err":0,"p50":89,"p95":148,"p99":185,"max":1386},{"t":2000,"c":8,"s":0,"n":21172,"rps":84688.0,"err":0,"p50":89,"p95":147,"p99":193,"max":610},{"t":2250,"c":128,"s":0,"n":26198,"rps":104792.0,"err":0,"p50":1120,"p95":2128,"p99":2736,"max":10799},{"t":2500,"c":128,"s":0,"n":26752,"rps":107008.0,"err":0,"p50":1136,"p95":2096,"p99":2576,"max":4187},{"t":2750,"c":128,"s":0,"n":26991,"rps":107964.0,"err":0,"p50":1136,"p95":2016,"p99":2496,"max":4144},{"t":3000,"c":128,"s":0,"n":27416,"rps":109664.0,"err":0,"p50":1104,"p95":2016,"p99":2400,"max":3655},{"t":3250,"c":128,"s":0,"n":26914,"rps":107656.0,"err":0,"p50":1120,"p95":2080,"p99":2560,"max":4148},{"t":3500,"c":128,"s":0,"n":26455,"rps":105820.0,"err":0,"p50":1152,"p95":2112,"p99":2624,"max":4227},{"t":3750,"c":128,"s":0,"n":26515,"rps":106060.0,"err":0,"p50":1136,"p95":2112,"p99":2592,"max":3735},{"t":4000,"c":128,"s":0,"n":26776,"rps":107104.0,"err":0,"p50":1136,"p95":2064,"p99":2528,"max":3890},{"t":4250,"c":128,"s":0,"n":26660,"rps":106640.0,"err":0,"p50":1136,"p95":2064,"p99":2544,"max":3818},{"t":4500,"c":128,"s":0,"n":26205,"rps":104820.0,"err":0,"p50":1152,"p95":2144,"p99":2608,"max":3974},{"t":4750,"c":48,"s":0,"n":27794,"rps":111176.0,"err":0,"p50":398,"p95":768,"p99":1012,"max":1730},{"t":5000,"c":48,"s":0,"n":27586,"rps":110344.0,"err":0,"p50":399,"p95":779,"p99":1009,"max":2963},{"t":5250,"c":48,"s":0,"n":28307,"rps":113228.0,"err":0,"p50":395,"p95":745,"p99":936,"max":1500},{"t":5500,"c":48,"s":0,"n":27617,"rps":110468.0,"err":0,"p50":398,"p95":784,"p99":1005,"max":1989},{"t":5750,"c":48,"s":0,"n":28219,"rps":112876.0,"err":0,"p50":396,"p95":749,"p99":951,"max":1537},{"t":6000,"c":48,"s":0,"n":27735,"rps":110940.0,"err":0,"p50":402,"p95":766,"p99":983,"max":1678},{"t":6250,"c":8,"s":0,"n":20791,"rps":83164.0,"err":0,"p50":89,"p95":155,"p99":221,"max":1362},{"t":6500,"c":8,"s":0,"n":20453,"rps":81812.0,"err":0,"p50":91,"p95":157,"p99":211,"max":935},{"t":6750,"c":8,"s":0,"n":21162,"rps":84648.0,"err":0,"p50":88,"p95":150,"p99":195,"max":462},{"t":7000,"c":8,"s":0,"n":20662,"rps":82648.0,"err":0,"p50":90,"p95":154,"p99":203,"max":934},{"t":7250,"c":8,"s":0,"n":20808,"rps":83232.0,"err":0,"p50":90,"p95":154,"p99":204,"max":775},{"t":7500,"c":8,"s":0,"n":20790,"rps":83160.0,"err":0,"p50":90,"p95":155,"p99":202,"max":562},{"t":7750,"c":8,"s":0,"n":20211,"rps":80844.0,"err":0,"p50":92,"p95":160,"p99":217,"max":1201},{"t":8000,"c":8,"s":0,"n":20004,"rps":80016.0,"err":0,"p50":93,"p95":161,"p99":212,"max":486}]},
+    {"graph_id":"diurnal_wave","graph_name":"Diurnal 24h Traffic Wave (Zipfian 500-Route API)","version":"01-original","total_requests":487,"total_errors":12686,"duration_secs":10.006,"avg_rps":48.7,"peak_rps":624.0,"p50_us":2096,"p95_us":17200,"p99_us":20224,"buckets":[{"t":250,"c":4,"s":0,"n":33,"rps":132.0,"err":168,"p50":2512,"p95":21504,"p99":21504,"max":21567},{"t":500,"c":5,"s":0,"n":5,"rps":20.0,"err":239,"p50":18944,"p95":19456,"p99":19456,"max":19489},{"t":750,"c":6,"s":0,"n":1,"rps":4.0,"err":304,"p50":12768,"p95":12768,"p99":12768,"max":12769},{"t":1000,"c":8,"s":0,"n":5,"rps":20.0,"err":333,"p50":15088,"p95":16112,"p99":16112,"max":16124},{"t":1250,"c":8,"s":0,"n":0,"rps":0.0,"err":352,"p50":0,"p95":0,"p99":0,"max":0},{"t":1500,"c":8,"s":0,"n":0,"rps":0.0,"err":345,"p50":0,"p95":0,"p99":0,"max":0},{"t":1750,"c":8,"s":0,"n":0,"rps":0.0,"err":327,"p50":0,"p95":0,"p99":0,"max":0},{"t":2000,"c":8,"s":0,"n":0,"rps":0.0,"err":341,"p50":0,"p95":0,"p99":0,"max":0},{"t":2250,"c":8,"s":0,"n":0,"rps":0.0,"err":344,"p50":0,"p95":0,"p99":0,"max":0},{"t":2500,"c":8,"s":0,"n":0,"rps":0.0,"err":332,"p50":0,"p95":0,"p99":0,"max":0},{"t":2750,"c":8,"s":0,"n":0,"rps":0.0,"err":346,"p50":0,"p95":0,"p99":0,"max":0},{"t":3000,"c":8,"s":0,"n":0,"rps":0.0,"err":319,"p50":0,"p95":0,"p99":0,"max":0},{"t":3250,"c":8,"s":0,"n":0,"rps":0.0,"err":365,"p50":0,"p95":0,"p99":0,"max":0},{"t":3500,"c":8,"s":0,"n":7,"rps":28.0,"err":340,"p50":9184,"p95":13888,"p99":13888,"max":13898},{"t":3750,"c":8,"s":0,"n":0,"rps":0.0,"err":376,"p50":0,"p95":0,"p99":0,"max":0},{"t":4000,"c":8,"s":0,"n":0,"rps":0.0,"err":349,"p50":0,"p95":0,"p99":0,"max":0},{"t":4250,"c":8,"s":0,"n":0,"rps":0.0,"err":360,"p50":0,"p95":0,"p99":0,"max":0},{"t":4500,"c":8,"s":0,"n":57,"rps":228.0,"err":278,"p50":2288,"p95":13600,"p99":13760,"max":13762},{"t":4750,"c":8,"s":0,"n":0,"rps":0.0,"err":352,"p50":0,"p95":0,"p99":0,"max":0},{"t":5000,"c":8,"s":0,"n":0,"rps":0.0,"err":310,"p50":0,"p95":0,"p99":0,"max":0},{"t":5250,"c":8,"s":0,"n":0,"rps":0.0,"err":393,"p50":0,"p95":0,"p99":0,"max":0},{"t":5500,"c":8,"s":0,"n":82,"rps":328.0,"err":318,"p50":2224,"p95":6208,"p99":23552,"max":23671},{"t":5750,"c":8,"s":0,"n":0,"rps":0.0,"err":346,"p50":0,"p95":0,"p99":0,"max":0},{"t":6000,"c":8,"s":0,"n":0,"rps":0.0,"err":330,"p50":0,"p95":0,"p99":0,"max":0},{"t":6250,"c":8,"s":0,"n":0,"rps":0.0,"err":336,"p50":0,"p95":0,"p99":0,"max":0},{"t":6500,"c":8,"s":0,"n":58,"rps":232.0,"err":238,"p50":4576,"p95":12912,"p99":19712,"max":19922},{"t":6750,"c":8,"s":0,"n":0,"rps":0.0,"err":329,"p50":0,"p95":0,"p99":0,"max":0},{"t":7000,"c":8,"s":0,"n":0,"rps":0.0,"err":320,"p50":0,"p95":0,"p99":0,"max":0},{"t":7250,"c":8,"s":0,"n":0,"rps":0.0,"err":384,"p50":0,"p95":0,"p99":0,"max":0},{"t":7500,"c":8,"s":0,"n":30,"rps":120.0,"err":320,"p50":3488,"p95":9808,"p99":9904,"max":9917},{"t":7750,"c":8,"s":0,"n":0,"rps":0.0,"err":313,"p50":0,"p95":0,"p99":0,"max":0},{"t":8000,"c":8,"s":0,"n":0,"rps":0.0,"err":308,"p50":0,"p95":0,"p99":0,"max":0},{"t":8250,"c":8,"s":0,"n":0,"rps":0.0,"err":350,"p50":0,"p95":0,"p99":0,"max":0},{"t":8500,"c":8,"s":0,"n":53,"rps":212.0,"err":291,"p50":1904,"p95":17360,"p99":18688,"max":18908},{"t":8750,"c":8,"s":0,"n":0,"rps":0.0,"err":346,"p50":0,"p95":0,"p99":0,"max":0},{"t":9000,"c":8,"s":0,"n":0,"rps":0.0,"err":346,"p50":0,"p95":0,"p99":0,"max":0},{"t":9250,"c":8,"s":0,"n":0,"rps":0.0,"err":320,"p50":0,"p95":0,"p99":0,"max":0},{"t":9500,"c":6,"s":0,"n":156,"rps":624.0,"err":184,"p50":1001,"p95":16528,"p99":18176,"max":18384},{"t":9750,"c":5,"s":0,"n":0,"rps":0.0,"err":230,"p50":0,"p95":0,"p99":0,"max":0},{"t":10000,"c":4,"s":0,"n":0,"rps":0.0,"err":204,"p50":0,"p95":0,"p99":0,"max":0}]},
+    {"graph_id":"diurnal_wave","graph_name":"Diurnal 24h Traffic Wave (Zipfian 500-Route API)","version":"02-std-optimized","total_requests":1923667,"total_errors":1,"duration_secs":10.008,"avg_rps":192204.2,"peak_rps":225124.0,"p50_us":93,"p95_us":175,"p99_us":318,"buckets":[{"t":250,"c":4,"s":0,"n":19686,"rps":78744.0,"err":0,"p50":42,"p95":92,"p99":128,"max":459},{"t":500,"c":5,"s":0,"n":25256,"rps":101024.0,"err":0,"p50":45,"p95":74,"p99":93,"max":588},{"t":750,"c":6,"s":0,"n":28025,"rps":112100.0,"err":0,"p50":49,"p95":78,"p99":97,"max":1492},{"t":1000,"c":9,"s":0,"n":37351,"rps":149404.0,"err":0,"p50":56,"p95":83,"p99":98,"max":2263},{"t":1250,"c":13,"s":0,"n":47425,"rps":189700.0,"err":0,"p50":64,"p95":90,"p99":107,"max":1267},{"t":1500,"c":18,"s":0,"n":53922,"rps":215688.0,"err":0,"p50":78,"p95":108,"p99":150,"max":5857},{"t":1750,"c":24,"s":0,"n":54375,"rps":217500.0,"err":0,"p50":82,"p95":117,"p99":213,"max":326095},{"t":2000,"c":30,"s":0,"n":55497,"rps":221988.0,"err":0,"p50":85,"p95":128,"p99":310,"max":60965},{"t":2250,"c":37,"s":0,"n":55251,"rps":221004.0,"err":0,"p50":86,"p95":136,"p99":395,"max":58452},{"t":2500,"c":44,"s":0,"n":55466,"rps":221864.0,"err":0,"p50":91,"p95":147,"p99":504,"max":78643},{"t":2750,"c":52,"s":0,"n":56281,"rps":225124.0,"err":0,"p50":92,"p95":143,"p99":453,"max":124828},{"t":3000,"c":59,"s":0,"n":54737,"rps":218948.0,"err":0,"p50":98,"p95":160,"p99":497,"max":140972},{"t":3250,"c":66,"s":0,"n":54734,"rps":218936.0,"err":0,"p50":100,"p95":154,"p99":534,"max":202058},{"t":3500,"c":73,"s":0,"n":55577,"rps":222308.0,"err":0,"p50":97,"p95":146,"p99":387,"max":311744},{"t":3750,"c":79,"s":0,"n":53097,"rps":212388.0,"err":0,"p50":111,"p95":185,"p99":356,"max":349289},{"t":4000,"c":84,"s":0,"n":52593,"rps":210372.0,"err":0,"p50":103,"p95":160,"p99":246,"max":366148},{"t":4250,"c":89,"s":0,"n":53569,"rps":214276.0,"err":0,"p50":109,"p95":171,"p99":304,"max":353962},{"t":4500,"c":92,"s":0,"n":52863,"rps":211452.0,"err":0,"p50":128,"p95":226,"p99":361,"max":346530},{"t":4750,"c":95,"s":0,"n":52391,"rps":209564.0,"err":0,"p50":124,"p95":225,"p99":383,"max":225098},{"t":5000,"c":96,"s":0,"n":53036,"rps":212144.0,"err":0,"p50":121,"p95":236,"p99":433,"max":310395},{"t":5250,"c":96,"s":0,"n":53748,"rps":214992.0,"err":1,"p50":111,"p95":188,"p99":318,"max":3355302},{"t":5500,"c":95,"s":0,"n":52705,"rps":210820.0,"err":0,"p50":121,"p95":244,"p99":482,"max":819314},{"t":5750,"c":92,"s":0,"n":54601,"rps":218404.0,"err":0,"p50":114,"p95":203,"p99":334,"max":169429},{"t":6000,"c":89,"s":0,"n":55045,"rps":220180.0,"err":0,"p50":109,"p95":160,"p99":366,"max":477924},{"t":6250,"c":84,"s":0,"n":55736,"rps":222944.0,"err":0,"p50":110,"p95":163,"p99":398,"max":307422},{"t":6500,"c":79,"s":0,"n":55171,"rps":220684.0,"err":0,"p50":108,"p95":208,"p99":467,"max":186670},{"t":6750,"c":73,"s":0,"n":54537,"rps":218148.0,"err":0,"p50":110,"p95":192,"p99":641,"max":236465},{"t":7000,"c":66,"s":0,"n":54182,"rps":216728.0,"err":0,"p50":109,"p95":179,"p99":470,"max":137002},{"t":7250,"c":59,"s":0,"n":55357,"rps":221428.0,"err":0,"p50":102,"p95":174,"p99":448,"max":125854},{"t":7500,"c":52,"s":0,"n":54685,"rps":218740.0,"err":0,"p50":105,"p95":177,"p99":383,"max":103302},{"t":7750,"c":44,"s":0,"n":54984,"rps":219936.0,"err":0,"p50":91,"p95":132,"p99":305,"max":168918},{"t":8000,"c":37,"s":0,"n":53467,"rps":213868.0,"err":0,"p50":92,"p95":142,"p99":292,"max":122554},{"t":8250,"c":30,"s":0,"n":54388,"rps":217552.0,"err":0,"p50":84,"p95":127,"p99":280,"max":92315},{"t":8500,"c":24,"s":0,"n":48490,"rps":193960.0,"err":0,"p50":81,"p95":120,"p99":202,"max":56504},{"t":8750,"c":18,"s":0,"n":49584,"rps":198336.0,"err":0,"p50":79,"p95":119,"p99":190,"max":17316},{"t":9000,"c":13,"s":0,"n":42292,"rps":169168.0,"err":0,"p50":71,"p95":109,"p99":162,"max":1556},{"t":9250,"c":9,"s":0,"n":36105,"rps":144420.0,"err":0,"p50":58,"p95":84,"p99":109,"max":2171},{"t":9500,"c":6,"s":0,"n":27197,"rps":108788.0,"err":0,"p50":51,"p95":75,"p99":94,"max":1055},{"t":9750,"c":5,"s":0,"n":21218,"rps":84872.0,"err":0,"p50":55,"p95":83,"p99":107,"max":1556},{"t":10000,"c":4,"s":0,"n":19043,"rps":76172.0,"err":0,"p50":47,"p95":78,"p99":102,"max":1277}]},
+    {"graph_id":"diurnal_wave","graph_name":"Diurnal 24h Traffic Wave (Zipfian 500-Route API)","version":"03-tokio-hyper","total_requests":1009885,"total_errors":0,"duration_secs":10.006,"avg_rps":100931.1,"peak_rps":113716.0,"p50_us":398,"p95_us":1184,"p99_us":1584,"buckets":[{"t":250,"c":4,"s":0,"n":16252,"rps":65008.0,"err":0,"p50":56,"p95":99,"p99":149,"max":430},{"t":500,"c":5,"s":0,"n":18615,"rps":74460.0,"err":0,"p50":62,"p95":104,"p99":142,"max":539},{"t":750,"c":6,"s":0,"n":19683,"rps":78732.0,"err":0,"p50":71,"p95":117,"p99":156,"max":845},{"t":1000,"c":9,"s":0,"n":21213,"rps":84852.0,"err":0,"p50":100,"p95":166,"p99":215,"max":777},{"t":1250,"c":13,"s":0,"n":21843,"rps":87372.0,"err":0,"p50":143,"p95":237,"p99":292,"max":581},{"t":1500,"c":18,"s":0,"n":23172,"rps":92688.0,"err":0,"p50":184,"p95":317,"p99":390,"max":1012},{"t":1750,"c":24,"s":0,"n":25787,"rps":103148.0,"err":0,"p50":219,"p95":376,"p99":470,"max":1361},{"t":2000,"c":30,"s":0,"n":26917,"rps":107668.0,"err":0,"p50":260,"p95":467,"p99":587,"max":1096},{"t":2250,"c":37,"s":0,"n":27509,"rps":110036.0,"err":0,"p50":311,"p95":581,"p99":740,"max":1417},{"t":2500,"c":44,"s":0,"n":28246,"rps":112984.0,"err":0,"p50":362,"p95":682,"p99":879,"max":1690},{"t":2750,"c":52,"s":0,"n":27908,"rps":111632.0,"err":0,"p50":426,"p95":825,"p99":1104,"max":3093},{"t":3000,"c":59,"s":0,"n":27832,"rps":111328.0,"err":0,"p50":492,"p95":942,"p99":1200,"max":2253},{"t":3250,"c":66,"s":0,"n":28037,"rps":112148.0,"err":0,"p50":546,"p95":1056,"p99":1360,"max":2429},{"t":3500,"c":73,"s":0,"n":28149,"rps":112596.0,"err":0,"p50":603,"p95":1152,"p99":1456,"max":3006},{"t":3750,"c":79,"s":0,"n":28210,"rps":112840.0,"err":0,"p50":661,"p95":1216,"p99":1552,"max":2673},{"t":4000,"c":84,"s":0,"n":27981,"rps":111924.0,"err":0,"p50":704,"p95":1328,"p99":1664,"max":3129},{"t":4250,"c":89,"s":0,"n":27612,"rps":110448.0,"err":0,"p50":761,"p95":1408,"p99":1760,"max":2893},{"t":4500,"c":92,"s":0,"n":27909,"rps":111636.0,"err":0,"p50":774,"p95":1440,"p99":1808,"max":3343},{"t":4750,"c":95,"s":0,"n":27242,"rps":108968.0,"err":0,"p50":825,"p95":1520,"p99":1888,"max":3302},{"t":5000,"c":96,"s":0,"n":27157,"rps":108628.0,"err":0,"p50":834,"p95":1568,"p99":1984,"max":3480},{"t":5250,"c":96,"s":0,"n":27208,"rps":108832.0,"err":0,"p50":832,"p95":1552,"p99":1920,"max":3331},{"t":5500,"c":95,"s":0,"n":27203,"rps":108812.0,"err":0,"p50":834,"p95":1520,"p99":1872,"max":3426},{"t":5750,"c":92,"s":0,"n":27791,"rps":111164.0,"err":0,"p50":780,"p95":1456,"p99":1808,"max":2675},{"t":6000,"c":89,"s":0,"n":25192,"rps":100768.0,"err":0,"p50":787,"p95":1664,"p99":2640,"max":13185},{"t":6250,"c":84,"s":0,"n":27915,"rps":111660.0,"err":0,"p50":702,"p95":1328,"p99":1680,"max":3711},{"t":6500,"c":79,"s":0,"n":27343,"rps":109372.0,"err":0,"p50":674,"p95":1296,"p99":1632,"max":3009},{"t":6750,"c":73,"s":0,"n":28192,"rps":112768.0,"err":0,"p50":600,"p95":1152,"p99":1456,"max":2445},{"t":7000,"c":66,"s":0,"n":27828,"rps":111312.0,"err":0,"p50":553,"p95":1040,"p99":1328,"max":2389},{"t":7250,"c":59,"s":0,"n":28354,"rps":113416.0,"err":0,"p50":486,"p95":919,"p99":1152,"max":1886},{"t":7500,"c":52,"s":0,"n":27874,"rps":111496.0,"err":0,"p50":434,"p95":825,"p99":1056,"max":1990},{"t":7750,"c":44,"s":0,"n":28429,"rps":113716.0,"err":0,"p50":361,"p95":674,"p99":858,"max":1634},{"t":8000,"c":37,"s":0,"n":26822,"rps":107288.0,"err":0,"p50":319,"p95":608,"p99":781,"max":1482},{"t":8250,"c":30,"s":0,"n":26814,"rps":107256.0,"err":0,"p50":262,"p95":466,"p99":588,"max":1079},{"t":8500,"c":24,"s":0,"n":25745,"rps":102980.0,"err":0,"p50":222,"p95":381,"p99":470,"max":809},{"t":8750,"c":18,"s":0,"n":23647,"rps":94588.0,"err":0,"p50":184,"p95":304,"p99":362,"max":597},{"t":9000,"c":13,"s":0,"n":21542,"rps":86168.0,"err":0,"p50":147,"p95":235,"p99":286,"max":808},{"t":9250,"c":9,"s":0,"n":21106,"rps":84424.0,"err":0,"p50":102,"p95":165,"p99":207,"max":507},{"t":9500,"c":6,"s":0,"n":19385,"rps":77540.0,"err":0,"p50":72,"p95":123,"p99":164,"max":472},{"t":9750,"c":5,"s":0,"n":18469,"rps":73876.0,"err":0,"p50":62,"p95":106,"p99":150,"max":907},{"t":10000,"c":4,"s":0,"n":15752,"rps":63008.0,"err":0,"p50":57,"p95":102,"p99":159,"max":661}]},
+    {"graph_id":"sawtooth_cron","graph_name":"Sawtooth Cron / Webhook Bursts","version":"01-original","total_requests":754,"total_errors":9818,"duration_secs":8.006,"avg_rps":94.2,"peak_rps":620.0,"p50_us":2512,"p95_us":19968,"p99_us":20992,"buckets":[{"t":250,"c":8,"s":0,"n":77,"rps":308.0,"err":293,"p50":2448,"p95":18432,"p99":20224,"max":20345},{"t":500,"c":8,"s":0,"n":0,"rps":0.0,"err":376,"p50":0,"p95":0,"p99":0,"max":0},{"t":750,"c":8,"s":0,"n":0,"rps":0.0,"err":368,"p50":0,"p95":0,"p99":0,"max":0},{"t":1000,"c":8,"s":0,"n":149,"rps":596.0,"err":228,"p50":3136,"p95":7216,"p99":11584,"max":12007},{"t":1250,"c":8,"s":0,"n":0,"rps":0.0,"err":394,"p50":0,"p95":0,"p99":0,"max":0},{"t":1500,"c":8,"s":0,"n":0,"rps":0.0,"err":352,"p50":0,"p95":0,"p99":0,"max":0},{"t":1750,"c":8,"s":0,"n":0,"rps":0.0,"err":368,"p50":0,"p95":0,"p99":0,"max":0},{"t":2000,"c":4,"s":0,"n":62,"rps":248.0,"err":84,"p50":1296,"p95":20992,"p99":21504,"max":21676},{"t":2250,"c":8,"s":0,"n":13,"rps":52.0,"err":325,"p50":4624,"p95":20736,"p99":20736,"max":20920},{"t":2500,"c":8,"s":0,"n":0,"rps":0.0,"err":325,"p50":0,"p95":0,"p99":0,"max":0},{"t":2750,"c":8,"s":0,"n":0,"rps":0.0,"err":388,"p50":0,"p95":0,"p99":0,"max":0},{"t":3000,"c":8,"s":0,"n":153,"rps":612.0,"err":282,"p50":2016,"p95":6288,"p99":18944,"max":19510},{"t":3250,"c":8,"s":0,"n":0,"rps":0.0,"err":349,"p50":0,"p95":0,"p99":0,"max":0},{"t":3500,"c":8,"s":0,"n":0,"rps":0.0,"err":339,"p50":0,"p95":0,"p99":0,"max":0},{"t":3750,"c":8,"s":0,"n":0,"rps":0.0,"err":336,"p50":0,"p95":0,"p99":0,"max":0},{"t":4000,"c":4,"s":0,"n":67,"rps":268.0,"err":86,"p50":985,"p95":22272,"p99":22528,"max":22676},{"t":4250,"c":8,"s":0,"n":0,"rps":0.0,"err":357,"p50":0,"p95":0,"p99":0,"max":0},{"t":4500,"c":8,"s":0,"n":0,"rps":0.0,"err":384,"p50":0,"p95":0,"p99":0,"max":0},{"t":4750,"c":8,"s":0,"n":0,"rps":0.0,"err":345,"p50":0,"p95":0,"p99":0,"max":0},{"t":5000,"c":8,"s":0,"n":155,"rps":620.0,"err":207,"p50":2208,"p95":19712,"p99":20736,"max":21404},{"t":5250,"c":8,"s":0,"n":0,"rps":0.0,"err":376,"p50":0,"p95":0,"p99":0,"max":0},{"t":5500,"c":8,"s":0,"n":0,"rps":0.0,"err":328,"p50":0,"p95":0,"p99":0,"max":0},{"t":5750,"c":8,"s":0,"n":0,"rps":0.0,"err":331,"p50":0,"p95":0,"p99":0,"max":0},{"t":6000,"c":4,"s":0,"n":43,"rps":172.0,"err":66,"p50":18688,"p95":20480,"p99":21248,"max":21388},{"t":6250,"c":8,"s":0,"n":34,"rps":136.0,"err":330,"p50":2576,"p95":13360,"p99":14112,"max":14122},{"t":6500,"c":8,"s":0,"n":0,"rps":0.0,"err":325,"p50":0,"p95":0,"p99":0,"max":0},{"t":6750,"c":8,"s":0,"n":0,"rps":0.0,"err":355,"p50":0,"p95":0,"p99":0,"max":0},{"t":7000,"c":8,"s":0,"n":1,"rps":4.0,"err":304,"p50":20992,"p95":20992,"p99":20992,"max":21096},{"t":7250,"c":8,"s":0,"n":0,"rps":0.0,"err":352,"p50":0,"p95":0,"p99":0,"max":0},{"t":7500,"c":8,"s":0,"n":0,"rps":0.0,"err":322,"p50":0,"p95":0,"p99":0,"max":0},{"t":7750,"c":8,"s":0,"n":0,"rps":0.0,"err":335,"p50":0,"p95":0,"p99":0,"max":0},{"t":8000,"c":4,"s":0,"n":0,"rps":0.0,"err":208,"p50":0,"p95":0,"p99":0,"max":0}]},
+    {"graph_id":"sawtooth_cron","graph_name":"Sawtooth Cron / Webhook Bursts","version":"02-std-optimized","total_requests":1482017,"total_errors":0,"duration_secs":8.008,"avg_rps":185077.3,"peak_rps":228544.0,"p50_us":88,"p95_us":154,"p99_us":283,"buckets":[{"t":250,"c":96,"s":0,"n":48170,"rps":192680.0,"err":0,"p50":106,"p95":184,"p99":387,"max":596352},{"t":500,"c":80,"s":0,"n":54526,"rps":218104.0,"err":0,"p50":116,"p95":210,"p99":402,"max":243657},{"t":750,"c":64,"s":0,"n":53508,"rps":214032.0,"err":0,"p50":104,"p95":171,"p99":296,"max":223319},{"t":1000,"c":48,"s":0,"n":55086,"rps":220344.0,"err":0,"p50":103,"p95":173,"p99":437,"max":189941},{"t":1250,"c":32,"s":0,"n":55211,"rps":220844.0,"err":0,"p50":92,"p95":138,"p99":222,"max":120249},{"t":1500,"c":16,"s":0,"n":51602,"rps":206408.0,"err":0,"p50":74,"p95":104,"p99":133,"max":3601},{"t":1750,"c":8,"s":0,"n":33774,"rps":135096.0,"err":0,"p50":55,"p95":80,"p99":100,"max":1636},{"t":2000,"c":4,"s":0,"n":15533,"rps":62132.0,"err":0,"p50":58,"p95":96,"p99":155,"max":7184},{"t":2250,"c":96,"s":0,"n":44626,"rps":178504.0,"err":0,"p50":71,"p95":110,"p99":185,"max":1025220},{"t":2500,"c":80,"s":0,"n":52625,"rps":210500.0,"err":0,"p50":88,"p95":142,"p99":275,"max":746797},{"t":2750,"c":64,"s":0,"n":54696,"rps":218784.0,"err":0,"p50":98,"p95":145,"p99":300,"max":64712},{"t":3000,"c":48,"s":0,"n":57136,"rps":228544.0,"err":0,"p50":86,"p95":135,"p99":301,"max":233427},{"t":3250,"c":32,"s":0,"n":53925,"rps":215700.0,"err":0,"p50":96,"p95":152,"p99":323,"max":57077},{"t":3500,"c":16,"s":0,"n":51492,"rps":205968.0,"err":0,"p50":73,"p95":106,"p99":142,"max":4632},{"t":3750,"c":8,"s":0,"n":31063,"rps":124252.0,"err":0,"p50":60,"p95":91,"p99":120,"max":1471},{"t":4000,"c":4,"s":0,"n":21050,"rps":84200.0,"err":0,"p50":43,"p95":70,"p99":92,"max":1133},{"t":4250,"c":96,"s":0,"n":52543,"rps":210172.0,"err":0,"p50":102,"p95":159,"p99":313,"max":315541},{"t":4500,"c":80,"s":0,"n":54688,"rps":218752.0,"err":0,"p50":105,"p95":169,"p99":510,"max":213132},{"t":4750,"c":64,"s":0,"n":53065,"rps":212260.0,"err":0,"p50":95,"p95":152,"p99":393,"max":206942},{"t":5000,"c":48,"s":0,"n":54514,"rps":218056.0,"err":0,"p50":93,"p95":145,"p99":524,"max":107853},{"t":5250,"c":32,"s":0,"n":55412,"rps":221648.0,"err":0,"p50":92,"p95":136,"p99":418,"max":59757},{"t":5500,"c":16,"s":0,"n":49015,"rps":196060.0,"err":0,"p50":75,"p95":109,"p99":158,"max":12880},{"t":5750,"c":8,"s":0,"n":33444,"rps":133776.0,"err":0,"p50":55,"p95":80,"p99":97,"max":1658},{"t":6000,"c":4,"s":0,"n":21738,"rps":86952.0,"err":0,"p50":41,"p95":68,"p99":84,"max":1516},{"t":6250,"c":96,"s":0,"n":53972,"rps":215888.0,"err":0,"p50":101,"p95":149,"p99":619,"max":486741},{"t":6500,"c":80,"s":0,"n":55342,"rps":221368.0,"err":0,"p50":119,"p95":197,"p99":368,"max":167364},{"t":6750,"c":64,"s":0,"n":54398,"rps":217592.0,"err":0,"p50":97,"p95":163,"p99":622,"max":165611},{"t":7000,"c":48,"s":0,"n":54608,"rps":218432.0,"err":0,"p50":95,"p95":143,"p99":378,"max":137445},{"t":7250,"c":32,"s":0,"n":53415,"rps":213660.0,"err":0,"p50":98,"p95":146,"p99":253,"max":75265},{"t":7500,"c":16,"s":0,"n":48995,"rps":195980.0,"err":0,"p50":76,"p95":115,"p99":164,"max":3171},{"t":7750,"c":8,"s":0,"n":31056,"rps":124224.0,"err":0,"p50":60,"p95":92,"p99":120,"max":1504},{"t":8000,"c":4,"s":0,"n":21789,"rps":87156.0,"err":0,"p50":40,"p95":67,"p99":85,"max":919}]},
+    {"graph_id":"sawtooth_cron","graph_name":"Sawtooth Cron / Webhook Bursts","version":"03-tokio-hyper","total_requests":791703,"total_errors":0,"duration_secs":8.005,"avg_rps":98905.4,"peak_rps":114368.0,"p50_us":348,"p95_us":1104,"p99_us":1520,"buckets":[{"t":250,"c":96,"s":0,"n":26670,"rps":106680.0,"err":0,"p50":824,"p95":1584,"p99":2128,"max":5485},{"t":500,"c":80,"s":0,"n":27532,"rps":110128.0,"err":0,"p50":684,"p95":1280,"p99":1600,"max":3326},{"t":750,"c":64,"s":0,"n":28356,"rps":113424.0,"err":0,"p50":527,"p95":998,"p99":1264,"max":2347},{"t":1000,"c":48,"s":0,"n":27648,"rps":110592.0,"err":0,"p50":400,"p95":778,"p99":1001,"max":1907},{"t":1250,"c":32,"s":0,"n":27647,"rps":110588.0,"err":0,"p50":271,"p95":489,"p99":613,"max":1024},{"t":1500,"c":16,"s":0,"n":22536,"rps":90144.0,"err":0,"p50":172,"p95":283,"p99":349,"max":717},{"t":1750,"c":8,"s":0,"n":20356,"rps":81424.0,"err":0,"p50":92,"p95":156,"p99":202,"max":477},{"t":2000,"c":4,"s":0,"n":16538,"rps":66152.0,"err":0,"p50":55,"p95":96,"p99":140,"max":683},{"t":2250,"c":96,"s":0,"n":26814,"rps":107256.0,"err":0,"p50":826,"p95":1552,"p99":2064,"max":10809},{"t":2500,"c":80,"s":0,"n":27769,"rps":111076.0,"err":0,"p50":680,"p95":1264,"p99":1584,"max":2775},{"t":2750,"c":64,"s":0,"n":28585,"rps":114340.0,"err":0,"p50":522,"p95":993,"p99":1232,"max":2565},{"t":3000,"c":48,"s":0,"n":28514,"rps":114056.0,"err":0,"p50":389,"p95":749,"p99":969,"max":1555},{"t":3250,"c":32,"s":0,"n":27373,"rps":109492.0,"err":0,"p50":274,"p95":493,"p99":628,"max":1157},{"t":3500,"c":16,"s":0,"n":22787,"rps":91148.0,"err":0,"p50":171,"p95":275,"p99":334,"max":2046},{"t":3750,"c":8,"s":0,"n":20495,"rps":81980.0,"err":0,"p50":92,"p95":153,"p99":199,"max":485},{"t":4000,"c":4,"s":0,"n":16392,"rps":65568.0,"err":0,"p50":56,"p95":97,"p99":142,"max":401},{"t":4250,"c":96,"s":0,"n":27603,"rps":110412.0,"err":0,"p50":803,"p95":1504,"p99":2000,"max":7225},{"t":4500,"c":80,"s":0,"n":27256,"rps":109024.0,"err":0,"p50":679,"p95":1328,"p99":1712,"max":3728},{"t":4750,"c":64,"s":0,"n":28592,"rps":114368.0,"err":0,"p50":522,"p95":991,"p99":1264,"max":2384},{"t":5000,"c":48,"s":0,"n":28293,"rps":113172.0,"err":0,"p50":391,"p95":757,"p99":985,"max":1856},{"t":5250,"c":32,"s":0,"n":27258,"rps":109032.0,"err":0,"p50":274,"p95":501,"p99":636,"max":1248},{"t":5500,"c":16,"s":0,"n":23167,"rps":92668.0,"err":0,"p50":169,"p95":272,"p99":326,"max":593},{"t":5750,"c":8,"s":0,"n":20383,"rps":81532.0,"err":0,"p50":92,"p95":153,"p99":205,"max":702},{"t":6000,"c":4,"s":0,"n":15919,"rps":63676.0,"err":0,"p50":56,"p95":104,"p99":162,"max":514},{"t":6250,"c":96,"s":0,"n":26695,"rps":106780.0,"err":0,"p50":817,"p95":1552,"p99":2032,"max":11482},{"t":6500,"c":80,"s":0,"n":27332,"rps":109328.0,"err":0,"p50":687,"p95":1280,"p99":1616,"max":2944},{"t":6750,"c":64,"s":0,"n":28125,"rps":112500.0,"err":0,"p50":531,"p95":1015,"p99":1296,"max":2325},{"t":7000,"c":48,"s":0,"n":28086,"rps":112344.0,"err":0,"p50":392,"p95":771,"p99":1002,"max":1882},{"t":7250,"c":32,"s":0,"n":27162,"rps":108648.0,"err":0,"p50":277,"p95":500,"p99":627,"max":1485},{"t":7500,"c":16,"s":0,"n":23018,"rps":92072.0,"err":0,"p50":170,"p95":273,"p99":332,"max":640},{"t":7750,"c":8,"s":0,"n":20667,"rps":82668.0,"err":0,"p50":91,"p95":149,"p99":197,"max":751},{"t":8000,"c":4,"s":0,"n":16135,"rps":64540.0,"err":0,"p50":56,"p95":101,"p99":145,"max":505}]},
+    {"graph_id":"slowloris_attack","graph_name":"Slowloris Attack Mid-Traffic","version":"01-original","total_requests":11354,"total_errors":8,"duration_secs":6.002,"avg_rps":1891.7,"peak_rps":4520.0,"p50_us":1600,"p95_us":2864,"p99_us":3888,"buckets":[{"t":250,"c":8,"s":0,"n":757,"rps":3028.0,"err":0,"p50":1904,"p95":3488,"p99":17664,"max":19054},{"t":500,"c":8,"s":0,"n":995,"rps":3980.0,"err":0,"p50":1648,"p95":2384,"p99":2816,"max":3442},{"t":750,"c":8,"s":0,"n":924,"rps":3696.0,"err":0,"p50":1664,"p95":2624,"p99":3456,"max":3850},{"t":1000,"c":8,"s":0,"n":744,"rps":2976.0,"err":0,"p50":2000,"p95":3760,"p99":4880,"max":5649},{"t":1250,"c":8,"s":0,"n":764,"rps":3056.0,"err":0,"p50":1952,"p95":3984,"p99":5088,"max":5797},{"t":1500,"c":8,"s":0,"n":935,"rps":3740.0,"err":0,"p50":1600,"p95":2976,"p99":3456,"max":3728},{"t":1750,"c":8,"s":4,"n":1,"rps":4.0,"err":8,"p50":1328,"p95":1328,"p99":1328,"max":1341},{"t":2000,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":2250,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":2500,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":2750,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":3000,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":3250,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":3500,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":3750,"c":8,"s":4,"n":8,"rps":32.0,"err":0,"p50":992256,"p95":992256,"p99":992256,"max":1000090},{"t":4000,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":4250,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":4500,"c":8,"s":4,"n":0,"rps":0.0,"err":0,"p50":0,"p95":0,"p99":0,"max":0},{"t":4750,"c":8,"s":0,"n":1076,"rps":4304.0,"err":0,"p50":1504,"p95":2512,"p99":3184,"max":3634},{"t":5000,"c":8,"s":0,"n":1128,"rps":4512.0,"err":0,"p50":1488,"p95":1968,"p99":2224,"max":2452},{"t":5250,"c":8,"s":0,"n":1076,"rps":4304.0,"err":0,"p50":1552,"p95":2112,"p99":2560,"max":3146},{"t":5500,"c":8,"s":0,"n":1130,"rps":4520.0,"err":0,"p50":1472,"p95":1936,"p99":2272,"max":2711},{"t":5750,"c":8,"s":0,"n":958,"rps":3832.0,"err":0,"p50":1584,"p95":2864,"p99":3440,"max":4986},{"t":6000,"c":8,"s":0,"n":858,"rps":3432.0,"err":0,"p50":1744,"p95":3024,"p99":4096,"max":5168}]},
+    {"graph_id":"slowloris_attack","graph_name":"Slowloris Attack Mid-Traffic","version":"02-std-optimized","total_requests":1255864,"total_errors":0,"duration_secs":6.001,"avg_rps":209287.4,"peak_rps":214476.0,"p50_us":73,"p95_us":101,"p99_us":125,"buckets":[{"t":250,"c":16,"s":0,"n":52360,"rps":209440.0,"err":0,"p50":73,"p95":100,"p99":120,"max":1739},{"t":500,"c":16,"s":0,"n":52447,"rps":209788.0,"err":0,"p50":73,"p95":101,"p99":131,"max":830},{"t":750,"c":16,"s":0,"n":52500,"rps":210000.0,"err":0,"p50":73,"p95":101,"p99":118,"max":4127},{"t":1000,"c":16,"s":0,"n":53190,"rps":212760.0,"err":0,"p50":72,"p95":99,"p99":120,"max":1853},{"t":1250,"c":16,"s":0,"n":53619,"rps":214476.0,"err":0,"p50":72,"p95":99,"p99":118,"max":420},{"t":1500,"c":16,"s":0,"n":52958,"rps":211832.0,"err":0,"p50":72,"p95":101,"p99":126,"max":1687},{"t":1750,"c":16,"s":32,"n":51549,"rps":206196.0,"err":0,"p50":73,"p95":104,"p99":131,"max":6158},{"t":2000,"c":16,"s":32,"n":50034,"rps":200136.0,"err":0,"p50":75,"p95":104,"p99":131,"max":3021},{"t":2250,"c":16,"s":32,"n":51286,"rps":205144.0,"err":0,"p50":74,"p95":103,"p99":122,"max":2219},{"t":2500,"c":16,"s":32,"n":52014,"rps":208056.0,"err":0,"p50":73,"p95":101,"p99":122,"max":2619},{"t":2750,"c":16,"s":32,"n":52779,"rps":211116.0,"err":0,"p50":71,"p95":101,"p99":121,"max":5312},{"t":3000,"c":16,"s":32,"n":53257,"rps":213028.0,"err":0,"p50":71,"p95":100,"p99":118,"max":6662},{"t":3250,"c":16,"s":32,"n":53505,"rps":214020.0,"err":0,"p50":71,"p95":101,"p99":122,"max":2177},{"t":3500,"c":16,"s":32,"n":53547,"rps":214188.0,"err":0,"p50":71,"p95":100,"p99":125,"max":1418},{"t":3750,"c":16,"s":32,"n":53233,"rps":212932.0,"err":0,"p50":72,"p95":99,"p99":119,"max":1565},{"t":4000,"c":16,"s":32,"n":52950,"rps":211800.0,"err":0,"p50":72,"p95":100,"p99":120,"max":6402},{"t":4250,"c":16,"s":32,"n":52928,"rps":211712.0,"err":0,"p50":72,"p95":101,"p99":121,"max":2641},{"t":4500,"c":16,"s":32,"n":50592,"rps":202368.0,"err":0,"p50":74,"p95":103,"p99":142,"max":5603},{"t":4750,"c":16,"s":0,"n":49152,"rps":196608.0,"err":0,"p50":76,"p95":109,"p99":162,"max":5939},{"t":5000,"c":16,"s":0,"n":50420,"rps":201680.0,"err":0,"p50":74,"p95":106,"p99":167,"max":6856},{"t":5250,"c":16,"s":0,"n":52621,"rps":210484.0,"err":0,"p50":73,"p95":99,"p99":117,"max":3513},{"t":5500,"c":16,"s":0,"n":52883,"rps":211532.0,"err":0,"p50":73,"p95":100,"p99":124,"max":870},{"t":5750,"c":16,"s":0,"n":52851,"rps":211404.0,"err":0,"p50":73,"p95":100,"p99":123,"max":1770},{"t":6000,"c":16,"s":0,"n":53189,"rps":212756.0,"err":0,"p50":72,"p95":98,"p99":120,"max":6277}]},
+    {"graph_id":"slowloris_attack","graph_name":"Slowloris Attack Mid-Traffic","version":"03-tokio-hyper","total_requests":554934,"total_errors":0,"duration_secs":6.001,"avg_rps":92480.2,"peak_rps":93892.0,"p50_us":169,"p95_us":272,"p99_us":331,"buckets":[{"t":250,"c":16,"s":0,"n":23284,"rps":93136.0,"err":0,"p50":164,"p95":272,"p99":360,"max":856},{"t":500,"c":16,"s":0,"n":23286,"rps":93144.0,"err":0,"p50":168,"p95":271,"p99":326,"max":693},{"t":750,"c":16,"s":0,"n":22862,"rps":91448.0,"err":0,"p50":170,"p95":278,"p99":335,"max":605},{"t":1000,"c":16,"s":0,"n":22388,"rps":89552.0,"err":0,"p50":173,"p95":288,"p99":352,"max":1023},{"t":1250,"c":16,"s":0,"n":23290,"rps":93160.0,"err":0,"p50":167,"p95":269,"p99":329,"max":777},{"t":1500,"c":16,"s":0,"n":23149,"rps":92596.0,"err":0,"p50":169,"p95":269,"p99":319,"max":597},{"t":1750,"c":16,"s":32,"n":23014,"rps":92056.0,"err":0,"p50":169,"p95":273,"p99":335,"max":714},{"t":2000,"c":16,"s":32,"n":23004,"rps":92016.0,"err":0,"p50":169,"p95":274,"p99":332,"max":1420},{"t":2250,"c":16,"s":32,"n":23058,"rps":92232.0,"err":0,"p50":169,"p95":272,"p99":334,"max":1057},{"t":2500,"c":16,"s":32,"n":23042,"rps":92168.0,"err":0,"p50":169,"p95":273,"p99":335,"max":725},{"t":2750,"c":16,"s":32,"n":23358,"rps":93432.0,"err":0,"p50":167,"p95":269,"p99":326,"max":658},{"t":3000,"c":16,"s":32,"n":23285,"rps":93140.0,"err":0,"p50":169,"p95":267,"p99":323,"max":650},{"t":3250,"c":16,"s":32,"n":23169,"rps":92676.0,"err":0,"p50":169,"p95":270,"p99":330,"max":1057},{"t":3500,"c":16,"s":32,"n":23116,"rps":92464.0,"err":0,"p50":169,"p95":271,"p99":327,"max":1035},{"t":3750,"c":16,"s":32,"n":23473,"rps":93892.0,"err":0,"p50":167,"p95":266,"p99":319,"max":678},{"t":4000,"c":16,"s":32,"n":22481,"rps":89924.0,"err":0,"p50":174,"p95":281,"p99":342,"max":1375},{"t":4250,"c":16,"s":32,"n":23447,"rps":93788.0,"err":0,"p50":168,"p95":266,"p99":320,"max":1474},{"t":4500,"c":16,"s":32,"n":23395,"rps":93580.0,"err":0,"p50":168,"p95":266,"p99":328,"max":788},{"t":4750,"c":16,"s":0,"n":23409,"rps":93636.0,"err":0,"p50":168,"p95":267,"p99":319,"max":640},{"t":5000,"c":16,"s":0,"n":22541,"rps":90164.0,"err":0,"p50":173,"p95":280,"p99":338,"max":654},{"t":5250,"c":16,"s":0,"n":23398,"rps":93592.0,"err":0,"p50":169,"p95":265,"p99":319,"max":1635},{"t":5500,"c":16,"s":0,"n":23281,"rps":93124.0,"err":0,"p50":169,"p95":267,"p99":321,"max":985},{"t":5750,"c":16,"s":0,"n":22897,"rps":91588.0,"err":0,"p50":170,"p95":275,"p99":338,"max":2021},{"t":6000,"c":16,"s":0,"n":23307,"rps":93228.0,"err":0,"p50":168,"p95":270,"p99":327,"max":1111}]}
+  ],
+  "endurance": [
+    {"test_id":"million_keep_alive","test_name":"1M Live HTTP/1.1 Keep-Alive (64 clients)","version":"03-tokio-hyper","target_requests":1000000,"completed_requests":1004032,"errors":0,"duration_secs":8.819,"sustained_rps":113854.2,"peak_rps":117052.0,"p50_us":523,"p95_us":988,"p99_us":1248,"max_us":4640,"extrapolated_1m_secs":null,"buckets":[{"t":250,"c":64,"s":0,"n":26853,"rps":107412.0,"err":0,"p50":536,"p95":1072,"p99":1520,"max":4640},{"t":500,"c":64,"s":0,"n":27404,"rps":109616.0,"err":0,"p50":545,"p95":1040,"p99":1328,"max":2260},{"t":750,"c":64,"s":0,"n":28507,"rps":114028.0,"err":0,"p50":523,"p95":986,"p99":1248,"max":2522},{"t":1000,"c":64,"s":0,"n":28876,"rps":115504.0,"err":0,"p50":519,"p95":986,"p99":1216,"max":1977},{"t":1250,"c":64,"s":0,"n":28221,"rps":112884.0,"err":0,"p50":530,"p95":1013,"p99":1280,"max":2141},{"t":1500,"c":64,"s":0,"n":29009,"rps":116036.0,"err":0,"p50":515,"p95":980,"p99":1216,"max":1855},{"t":1750,"c":64,"s":0,"n":28550,"rps":114200.0,"err":0,"p50":528,"p95":976,"p99":1216,"max":1995},{"t":2000,"c":64,"s":0,"n":28799,"rps":115196.0,"err":0,"p50":519,"p95":982,"p99":1248,"max":2051},{"t":2250,"c":64,"s":0,"n":28786,"rps":115144.0,"err":0,"p50":521,"p95":985,"p99":1232,"max":1959},{"t":2500,"c":64,"s":0,"n":28227,"rps":112908.0,"err":0,"p50":530,"p95":1004,"p99":1264,"max":2486},{"t":2750,"c":64,"s":0,"n":28508,"rps":114032.0,"err":0,"p50":525,"p95":986,"p99":1232,"max":1989},{"t":3000,"c":64,"s":0,"n":28910,"rps":115640.0,"err":0,"p50":516,"p95":987,"p99":1216,"max":1842},{"t":3250,"c":64,"s":0,"n":28507,"rps":114028.0,"err":0,"p50":523,"p95":992,"p99":1232,"max":2460},{"t":3500,"c":64,"s":0,"n":28593,"rps":114372.0,"err":0,"p50":520,"p95":996,"p99":1264,"max":2368},{"t":3750,"c":64,"s":0,"n":28879,"rps":115516.0,"err":0,"p50":518,"p95":974,"p99":1232,"max":1811},{"t":4000,"c":64,"s":0,"n":28180,"rps":112720.0,"err":0,"p50":533,"p95":1003,"p99":1248,"max":1922},{"t":4250,"c":64,"s":0,"n":28749,"rps":114996.0,"err":0,"p50":518,"p95":991,"p99":1232,"max":1883},{"t":4500,"c":64,"s":0,"n":28335,"rps":113340.0,"err":0,"p50":525,"p95":1004,"p99":1264,"max":2369},{"t":4750,"c":64,"s":0,"n":28537,"rps":114148.0,"err":0,"p50":527,"p95":984,"p99":1232,"max":1992},{"t":5000,"c":64,"s":0,"n":28795,"rps":115180.0,"err":0,"p50":519,"p95":981,"p99":1216,"max":2313},{"t":5250,"c":64,"s":0,"n":29220,"rps":116880.0,"err":0,"p50":513,"p95":972,"p99":1200,"max":1809},{"t":5500,"c":64,"s":0,"n":28480,"rps":113920.0,"err":0,"p50":523,"p95":987,"p99":1232,"max":2089},{"t":5750,"c":64,"s":0,"n":28734,"rps":114936.0,"err":0,"p50":524,"p95":981,"p99":1216,"max":2125},{"t":6000,"c":64,"s":0,"n":28807,"rps":115228.0,"err":0,"p50":522,"p95":969,"p99":1216,"max":2099},{"t":6250,"c":64,"s":0,"n":28018,"rps":112072.0,"err":0,"p50":531,"p95":1013,"p99":1280,"max":2715},{"t":6500,"c":64,"s":0,"n":28341,"rps":113364.0,"err":0,"p50":528,"p95":994,"p99":1248,"max":1945},{"t":6750,"c":64,"s":0,"n":28869,"rps":115476.0,"err":0,"p50":518,"p95":971,"p99":1216,"max":1924},{"t":7000,"c":64,"s":0,"n":28957,"rps":115828.0,"err":0,"p50":522,"p95":953,"p99":1184,"max":1914},{"t":7250,"c":64,"s":0,"n":28528,"rps":114112.0,"err":0,"p50":525,"p95":990,"p99":1232,"max":2204},{"t":7500,"c":64,"s":0,"n":28586,"rps":114344.0,"err":0,"p50":521,"p95":990,"p99":1248,"max":2218},{"t":7750,"c":64,"s":0,"n":29263,"rps":117052.0,"err":0,"p50":514,"p95":955,"p99":1168,"max":2294},{"t":8000,"c":64,"s":0,"n":28891,"rps":115564.0,"err":0,"p50":518,"p95":971,"p99":1216,"max":2005},{"t":8250,"c":64,"s":0,"n":28846,"rps":115384.0,"err":0,"p50":521,"p95":968,"p99":1216,"max":1909},{"t":8500,"c":64,"s":0,"n":28325,"rps":113300.0,"err":0,"p50":528,"p95":994,"p99":1264,"max":2019},{"t":8750,"c":64,"s":0,"n":28643,"rps":114572.0,"err":0,"p50":525,"p95":979,"p99":1232,"max":2679},{"t":9000,"c":64,"s":0,"n":4299,"rps":17196.0,"err":0,"p50":467,"p95":890,"p99":1088,"max":2133}]},
+    {"test_id":"million_keep_alive","test_name":"1M Live HTTP/1.1 Keep-Alive (64 clients)","version":"02-std-optimized","target_requests":1000000,"completed_requests":1003994,"errors":0,"duration_secs":4.535,"sustained_rps":221405.7,"peak_rps":225804.0,"p50_us":101,"p95_us":163,"p99_us":403,"max_us":1005043,"extrapolated_1m_secs":null,"buckets":[{"t":250,"c":64,"s":0,"n":55050,"rps":220200.0,"err":0,"p50":111,"p95":178,"p99":358,"max":88059},{"t":500,"c":64,"s":0,"n":56161,"rps":224644.0,"err":0,"p50":108,"p95":162,"p99":352,"max":95216},{"t":750,"c":64,"s":0,"n":54816,"rps":219264.0,"err":0,"p50":109,"p95":171,"p99":280,"max":141714},{"t":1000,"c":64,"s":0,"n":53800,"rps":215200.0,"err":0,"p50":114,"p95":178,"p99":306,"max":84183},{"t":1250,"c":64,"s":0,"n":54557,"rps":218228.0,"err":0,"p50":101,"p95":147,"p99":256,"max":84575},{"t":1500,"c":64,"s":0,"n":54298,"rps":217192.0,"err":0,"p50":98,"p95":151,"p99":261,"max":77033},{"t":1750,"c":64,"s":0,"n":55221,"rps":220884.0,"err":0,"p50":97,"p95":156,"p99":412,"max":122672},{"t":2000,"c":64,"s":0,"n":55591,"rps":222364.0,"err":0,"p50":95,"p95":149,"p99":430,"max":194329},{"t":2250,"c":64,"s":0,"n":55376,"rps":221504.0,"err":0,"p50":93,"p95":148,"p99":681,"max":119696},{"t":2500,"c":64,"s":0,"n":55525,"rps":222100.0,"err":0,"p50":101,"p95":148,"p99":404,"max":146822},{"t":2750,"c":64,"s":0,"n":56261,"rps":225044.0,"err":0,"p50":101,"p95":159,"p99":403,"max":188102},{"t":3000,"c":64,"s":0,"n":55941,"rps":223764.0,"err":0,"p50":115,"p95":180,"p99":459,"max":132467},{"t":3250,"c":64,"s":0,"n":55871,"rps":223484.0,"err":0,"p50":102,"p95":179,"p99":476,"max":193588},{"t":3500,"c":64,"s":0,"n":56451,"rps":225804.0,"err":0,"p50":97,"p95":157,"p99":468,"max":1005043},{"t":3750,"c":64,"s":0,"n":56370,"rps":225480.0,"err":0,"p50":94,"p95":137,"p99":485,"max":119454},{"t":4000,"c":64,"s":0,"n":55623,"rps":222492.0,"err":0,"p50":94,"p95":140,"p99":525,"max":480752},{"t":4250,"c":64,"s":0,"n":54856,"rps":219424.0,"err":0,"p50":89,"p95":141,"p99":326,"max":142254},{"t":4500,"c":64,"s":0,"n":55751,"rps":223004.0,"err":0,"p50":100,"p95":164,"p99":586,"max":127979},{"t":4750,"c":64,"s":0,"n":6475,"rps":25900.0,"err":0,"p50":92,"p95":145,"p99":529,"max":23013}]},
+    {"test_id":"two_million_pipelined","test_name":"2M Live HTTP/1.1 Pipelined (depth=16, 64 clients)","version":"03-tokio-hyper","target_requests":2000000,"completed_requests":2004032,"errors":0,"duration_secs":5.834,"sustained_rps":343490.7,"peak_rps":351104.0,"p50_us":180,"p95_us":304,"p99_us":423,"max_us":1272,"extrapolated_1m_secs":null,"buckets":[{"t":250,"c":64,"s":0,"n":87056,"rps":348224.0,"err":0,"p50":177,"p95":297,"p99":383,"max":789},{"t":500,"c":64,"s":0,"n":86384,"rps":345536.0,"err":0,"p50":178,"p95":307,"p99":417,"max":807},{"t":750,"c":64,"s":0,"n":86288,"rps":345152.0,"err":0,"p50":179,"p95":311,"p99":436,"max":1026},{"t":1000,"c":64,"s":0,"n":85296,"rps":341184.0,"err":0,"p50":182,"p95":308,"p99":440,"max":1013},{"t":1250,"c":64,"s":0,"n":86832,"rps":347328.0,"err":0,"p50":180,"p95":295,"p99":408,"max":1051},{"t":1500,"c":64,"s":0,"n":85216,"rps":340864.0,"err":0,"p50":181,"p95":313,"p99":440,"max":863},{"t":1750,"c":64,"s":0,"n":86208,"rps":344832.0,"err":0,"p50":181,"p95":300,"p99":407,"max":797},{"t":2000,"c":64,"s":0,"n":84768,"rps":339072.0,"err":0,"p50":183,"p95":308,"p99":430,"max":1014},{"t":2250,"c":64,"s":0,"n":87184,"rps":348736.0,"err":0,"p50":180,"p95":293,"p99":417,"max":1005},{"t":2500,"c":64,"s":0,"n":87776,"rps":351104.0,"err":0,"p50":178,"p95":290,"p99":406,"max":694},{"t":2750,"c":64,"s":0,"n":87568,"rps":350272.0,"err":0,"p50":178,"p95":298,"p99":414,"max":943},{"t":3000,"c":64,"s":0,"n":85536,"rps":342144.0,"err":0,"p50":181,"p95":308,"p99":433,"max":788},{"t":3250,"c":64,"s":0,"n":86704,"rps":346816.0,"err":0,"p50":178,"p95":300,"p99":438,"max":1272},{"t":3500,"c":64,"s":0,"n":86672,"rps":346688.0,"err":0,"p50":178,"p95":305,"p99":439,"max":1022},{"t":3750,"c":64,"s":0,"n":86768,"rps":347072.0,"err":0,"p50":179,"p95":301,"p99":419,"max":782},{"t":4000,"c":64,"s":0,"n":85136,"rps":340544.0,"err":0,"p50":182,"p95":312,"p99":427,"max":1118},{"t":4250,"c":64,"s":0,"n":86640,"rps":346560.0,"err":0,"p50":179,"p95":300,"p99":416,"max":817},{"t":4500,"c":64,"s":0,"n":86800,"rps":347200.0,"err":0,"p50":178,"p95":303,"p99":440,"max":862},{"t":4750,"c":64,"s":0,"n":84400,"rps":337600.0,"err":0,"p50":185,"p95":318,"p99":441,"max":866},{"t":5000,"c":64,"s":0,"n":85264,"rps":341056.0,"err":0,"p50":182,"p95":305,"p99":424,"max":890},{"t":5250,"c":64,"s":0,"n":86368,"rps":345472.0,"err":0,"p50":179,"p95":303,"p99":433,"max":957},{"t":5500,"c":64,"s":0,"n":86496,"rps":345984.0,"err":0,"p50":181,"p95":303,"p99":422,"max":809},{"t":5750,"c":64,"s":0,"n":86096,"rps":344384.0,"err":0,"p50":179,"p95":301,"p99":420,"max":1190},{"t":6000,"c":64,"s":0,"n":20576,"rps":82304.0,"err":0,"p50":177,"p95":311,"p99":401,"max":835}]},
+    {"test_id":"two_million_pipelined","test_name":"2M Live HTTP/1.1 Pipelined (depth=16, 64 clients)","version":"02-std-optimized","target_requests":2000000,"completed_requests":2004032,"errors":0,"duration_secs":4.596,"sustained_rps":436069.7,"peak_rps":444800.0,"p50_us":37,"p95_us":189,"p99_us":3728,"max_us":138402,"extrapolated_1m_secs":null,"buckets":[{"t":250,"c":64,"s":0,"n":111200,"rps":444800.0,"err":0,"p50":38,"p95":188,"p99":1744,"max":4043},{"t":500,"c":64,"s":0,"n":110416,"rps":441664.0,"err":0,"p50":37,"p95":190,"p99":2112,"max":63208},{"t":750,"c":64,"s":0,"n":110304,"rps":441216.0,"err":0,"p50":36,"p95":169,"p99":2464,"max":4038},{"t":1000,"c":64,"s":0,"n":110704,"rps":442816.0,"err":0,"p50":38,"p95":179,"p99":2560,"max":101370},{"t":1250,"c":64,"s":0,"n":110752,"rps":443008.0,"err":0,"p50":38,"p95":169,"p99":3152,"max":110334},{"t":1500,"c":64,"s":0,"n":109936,"rps":439744.0,"err":0,"p50":37,"p95":184,"p99":3872,"max":121992},{"t":1750,"c":64,"s":0,"n":110720,"rps":442880.0,"err":0,"p50":37,"p95":164,"p99":4128,"max":129207},{"t":2000,"c":64,"s":0,"n":109872,"rps":439488.0,"err":0,"p50":36,"p95":183,"p99":3904,"max":138402},{"t":2250,"c":64,"s":0,"n":109888,"rps":439552.0,"err":0,"p50":36,"p95":201,"p99":3648,"max":137388},{"t":2500,"c":64,"s":0,"n":111200,"rps":444800.0,"err":0,"p50":37,"p95":198,"p99":3920,"max":8448},{"t":2750,"c":64,"s":0,"n":109952,"rps":439808.0,"err":0,"p50":36,"p95":200,"p99":3792,"max":7574},{"t":3000,"c":64,"s":0,"n":109728,"rps":438912.0,"err":0,"p50":37,"p95":197,"p99":4112,"max":111338},{"t":3250,"c":64,"s":0,"n":108432,"rps":433728.0,"err":0,"p50":36,"p95":192,"p99":4272,"max":8708},{"t":3500,"c":64,"s":0,"n":108336,"rps":433344.0,"err":0,"p50":36,"p95":203,"p99":4368,"max":16923},{"t":3750,"c":64,"s":0,"n":107808,"rps":431232.0,"err":0,"p50":36,"p95":195,"p99":3664,"max":13561},{"t":4000,"c":64,"s":0,"n":107760,"rps":431040.0,"err":0,"p50":36,"p95":204,"p99":4576,"max":38354},{"t":4250,"c":64,"s":0,"n":107568,"rps":430272.0,"err":0,"p50":37,"p95":173,"p99":4624,"max":32433},{"t":4500,"c":64,"s":0,"n":107760,"rps":431040.0,"err":0,"p50":36,"p95":182,"p99":5008,"max":6633},{"t":4750,"c":64,"s":0,"n":31696,"rps":126784.0,"err":0,"p50":36,"p95":213,"p99":2272,"max":4673}]},
+    {"test_id":"million_keep_alive","test_name":"1M Live HTTP/1.1 Keep-Alive (64 clients)","version":"01-original","target_requests":3000,"completed_requests":3244,"errors":0,"duration_secs":0.807,"sustained_rps":4021.4,"peak_rps":4408.0,"p50_us":1552,"p95_us":2512,"p99_us":3328,"max_us":17913,"extrapolated_1m_secs":248.67,"buckets":[{"t":250,"c":8,"s":0,"n":970,"rps":3880.0,"err":0,"p50":1600,"p95":2320,"p99":3376,"max":17913},{"t":500,"c":8,"s":0,"n":912,"rps":3648.0,"err":0,"p50":1728,"p95":3056,"p99":3664,"max":4099},{"t":750,"c":8,"s":0,"n":1102,"rps":4408.0,"err":0,"p50":1488,"p95":2048,"p99":2256,"max":2414},{"t":1000,"c":8,"s":0,"n":260,"rps":1040.0,"err":0,"p50":1104,"p95":1744,"p99":1936,"max":2173}]}
+  ]
+}
+;
+
+    const GRAPH_META = {
+      ramp_up: { label: "1. Step Ramp-Up", subtitle: "Staircase concurrency ramp: 1 → 4 → 16 → 64 → 128 → 256 clients (1.5s per step)." },
+      flash_crowd: { label: "2. Flash Crowd Spike", subtitle: "Baseline 8 → sudden 16× spike to 128 → 48-client aftershock → recovery to 8." },
+      diurnal_wave: { label: "3. Diurnal 24h Wave", subtitle: "Smooth sin²(t) daily curve rising from 4 → 96 → 4 clients over 10s." },
+      sawtooth_cron: { label: "4. Sawtooth Cron", subtitle: "4 periodic sharp bursts jumping to 96 clients and decaying back to 4 every 2s." },
+      slowloris_attack: { label: "5. Slowloris Attack", subtitle: "16 active fast clients while 32 stalled partial-header sockets attack at t = 1.5s..4.5s." }
+    };
+
+    const state = {
+      graphId: "ramp_up",
+      metric: "rps",
+      visible: { "01-original": true, "02-std-optimized": true, "03-tokio-hyper": true },
+      showLoadShape: true,
+      hoverIdx: -1,
+      logScale: true
+    };
+
+    function colors() {
+      const s = getComputedStyle(document.documentElement);
+      const g = (k) => s.getPropertyValue(k).trim();
+      return { fg: g("--fg"), muted: g("--muted"), border: g("--border"), v1: g("--v1"), v2: g("--v2"), v3: g("--v3"), danger: g("--danger") };
+    }
+
+    function fmtNum(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+      return String(Math.round(n));
+    }
+
+    function setupCanvas(canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function renderHeaderAndKpis() {
+      let total = 0;
+      for (const d of RAW.dispatch) total += d.total_requests;
+      for (const g of RAW.graphs) total += g.total_requests;
+      for (const e of RAW.endurance) total += e.completed_requests;
+      document.getElementById("total-reqs-pill").textContent = (total / 1e6).toFixed(1) + "M total requests tested";
+
+      const parallel = RAW.dispatch.filter((d) => d.threads > 1);
+      const bestPar = parallel.reduce((a, b) => (b.req_per_sec > a.req_per_sec ? b : a), parallel[0]);
+      const pipV2 = RAW.endurance.find((e) => e.test_id === "two_million_pipelined" && e.version === "02-std-optimized");
+      const pipV3 = RAW.endurance.find((e) => e.test_id === "two_million_pipelined" && e.version === "03-tokio-hyper");
+      const kaV2 = RAW.endurance.find((e) => e.test_id === "million_keep_alive" && e.version === "02-std-optimized");
+      const kaV3 = RAW.endurance.find((e) => e.test_id === "million_keep_alive" && e.version === "03-tokio-hyper");
+      const r1002Orig = RAW.dispatch.find((d) => d.routes === 1002 && d.version === "01-original");
+      const r1002Best = RAW.dispatch.filter((d) => d.routes === 1002 && d.version !== "01-original")
+        .reduce((a, b) => (b.req_per_sec > a.req_per_sec ? b : a));
+
+      const kpis = [
+        {
+          title: `All-Core ${bestPar.threads}T Flood (${fmtNum(bestPar.total_requests)} reqs)`,
+          val: fmtNum(bestPar.req_per_sec),
+          unit: "req/s",
+          sub: `${bestPar.version} in ${bestPar.duration_secs.toFixed(2)}s`
+        },
+        {
+          title: "2M Live TCP Pipelined (depth 16)",
+          val: Math.round(pipV2.sustained_rps).toLocaleString(),
+          unit: "req/s",
+          sub: `Peak ${fmtNum(pipV2.peak_rps)}/s (02-std) • ${fmtNum(pipV3.sustained_rps)}/s, p99 ${pipV3.p99_us}µs (03-hyper)`
+        },
+        {
+          title: "1M Live TCP Keep-Alive (64 clients)",
+          val: Math.round(kaV2.sustained_rps).toLocaleString(),
+          unit: "req/s",
+          sub: `${kaV2.duration_secs.toFixed(2)}s (02-std) • ${kaV3.duration_secs.toFixed(2)}s (03-hyper) • 0 errors`
+        },
+        {
+          title: "Route Scaling Speedup (1,002 routes)",
+          val: Math.round(r1002Orig.nanos_per_req / r1002Best.nanos_per_req).toLocaleString() + "x",
+          unit: "",
+          sub: `${Math.round(r1002Best.nanos_per_req)} ns vs ${Math.round(r1002Orig.nanos_per_req).toLocaleString()} ns linear`
+        }
+      ];
+
+      const kpiEl = document.getElementById("kpi-cards");
+      kpiEl.innerHTML = "";
+      for (const k of kpis) {
+        const div = document.createElement("div");
+        div.className = "card card-pad";
+        div.style.gap = "4px";
+        div.innerHTML = `<div class="subtitle" style="margin:0">${k.title}</div><div class="kpi-val mono">${k.val} <span class="kpi-unit">${k.unit}</span></div><div class="subtitle" style="margin:0">${k.sub}</div>`;
+        kpiEl.appendChild(div);
+      }
+    }
+
+    function renderTabs() {
+      const tabs = document.getElementById("graph-tabs");
+      tabs.innerHTML = "";
+      for (const id of Object.keys(GRAPH_META)) {
+        const btn = document.createElement("button");
+        btn.className = id === state.graphId ? "active" : "";
+        btn.textContent = GRAPH_META[id].label;
+        btn.addEventListener("click", () => {
+          state.graphId = id;
+          state.hoverIdx = -1;
+          renderAll();
+        });
+        tabs.appendChild(btn);
+      }
+      document.querySelectorAll(".metric-btn").forEach((b) => {
+        b.className = "metric-btn" + (b.dataset.metric === state.metric ? " active" : "");
+      });
+      document.getElementById("graph-subtitle").textContent = GRAPH_META[state.graphId].subtitle;
+    }
+
+    function renderTable() {
+      const c = colors();
+      const cmap = { "01-original": c.v1, "02-std-optimized": c.v2, "03-tokio-hyper": c.v3 };
+      const runs = RAW.graphs.filter((g) => g.graph_id === state.graphId);
+      const tbody = document.getElementById("graph-table-body");
+      tbody.innerHTML = "";
+      for (const r of runs) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><span class="swatch" style="background:${cmap[r.version]};margin-right:8px;vertical-align:middle"></span><strong>${r.version}</strong></td>
+          <td>${r.total_requests.toLocaleString()}</td>
+          <td><strong>${Math.round(r.avg_rps).toLocaleString()}</strong></td>
+          <td>${Math.round(r.peak_rps).toLocaleString()}</td>
+          <td>${r.p50_us.toLocaleString()}</td>
+          <td>${r.p95_us.toLocaleString()}</td>
+          <td>${r.p99_us.toLocaleString()}</td>
+          <td class="${r.total_errors > 0 ? 'danger' : ''}">${r.total_errors.toLocaleString()}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function drawTrafficChart() {
+      const canvas = document.getElementById("traffic-canvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      const c = colors();
+      const cmap = { "01-original": c.v1, "02-std-optimized": c.v2, "03-tokio-hyper": c.v3 };
+
+      const runs = RAW.graphs.filter((g) => g.graph_id === state.graphId);
+      const visible = runs.filter((g) => state.visible[g.version]);
+      const refRun = runs.find((g) => g.version === "03-tokio-hyper") || runs[0];
+      const n = refRun.buckets.length;
+      const pad = { top: 20, right: 54, bottom: 32, left: 66 };
+      const plotW = w - pad.left - pad.right;
+      const plotH = h - pad.top - pad.bottom;
+
+      ctx.clearRect(0, 0, w, h);
+
+      let maxVal = 10;
+      for (const run of visible) {
+        for (const b of run.buckets) {
+          const v = b[state.metric] || 0;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      maxVal *= 1.12;
+
+      let maxClients = 1;
+      for (const b of refRun.buckets) if (b.c > maxClients) maxClients = b.c;
+
+      const xFor = (i) => pad.left + (i / Math.max(1, n - 1)) * plotW;
+      const yFor = (v) => pad.top + plotH - (v / maxVal) * plotH;
+      const yCli = (cl) => pad.top + plotH - (cl / (maxClients * 1.12)) * plotH;
+
+      if (state.graphId === "slowloris_attack") {
+        const x1 = xFor(6), x2 = xFor(17);
+        ctx.save();
+        ctx.fillStyle = c.danger;
+        ctx.globalAlpha = 0.12;
+        ctx.fillRect(x1, pad.top, x2 - x1, plotH);
+        ctx.globalAlpha = 0.9;
+        ctx.font = "12px monospace";
+        ctx.fillText("32 Slowloris Attack Sockets", x1 + 8, pad.top + 16);
+        ctx.restore();
+      }
+
+      ctx.strokeStyle = c.border;
+      ctx.fillStyle = c.muted;
+      ctx.font = "12px monospace";
+      for (let i = 0; i <= 4; i++) {
+        const v = (maxVal * i) / 4;
+        const y = yFor(v);
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(fmtNum(v), pad.left - 8, y + 4);
+      }
+
+      if (state.showLoadShape) {
+        ctx.textAlign = "left";
+        ctx.fillText(maxClients + "c", w - pad.right + 6, yCli(maxClients) + 4);
+        ctx.fillText("0c", w - pad.right + 6, pad.top + plotH + 4);
+      }
+
+      ctx.textAlign = "center";
+      const step = Math.max(1, Math.floor(n / 8));
+      for (let i = 0; i < n; i += step) {
+        ctx.fillText((refRun.buckets[i].t / 1000).toFixed(1) + "s", xFor(i), h - 10);
+      }
+
+      if (state.showLoadShape) {
+        ctx.save();
+        ctx.strokeStyle = c.muted;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = xFor(i), y = yCli(refRun.buckets[i].c);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const run of visible) {
+        const col = cmap[run.version];
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        for (let i = 0; i < run.buckets.length; i++) {
+          const x = xFor(i), y = yFor(run.buckets[i][state.metric] || 0);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.lineTo(xFor(run.buckets.length - 1), pad.top + plotH);
+        ctx.lineTo(xFor(0), pad.top + plotH);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.09;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (state.hoverIdx >= 0 && state.hoverIdx < n) {
+        const x = xFor(state.hoverIdx);
+        ctx.save();
+        ctx.strokeStyle = c.fg;
+        ctx.globalAlpha = 0.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+        ctx.restore();
+
+        const parts = [`t=${(refRun.buckets[state.hoverIdx].t / 1000).toFixed(2)}s (${refRun.buckets[state.hoverIdx].c}c)`];
+        for (const run of visible) {
+          const b = run.buckets[state.hoverIdx];
+          if (!b) continue;
+          ctx.fillStyle = cmap[run.version];
+          ctx.beginPath(); ctx.arc(x, yFor(b[state.metric] || 0), 4.5, 0, Math.PI * 2); ctx.fill();
+          const unit = state.metric === "rps" ? "/s" : state.metric === "err" ? " err" : "µs";
+          parts.push(`${run.version.slice(0, 6)}: ${Math.round(b[state.metric] || 0).toLocaleString()}${unit}`);
+        }
+        document.getElementById("hover-readout").textContent = parts.join("  |  ");
+      } else {
+        document.getElementById("hover-readout").textContent = "Hover chart to inspect exact 250ms bucket values";
+      }
+    }
+
+    function renderEndurance(testId, canvasId, cardsId) {
+      const items = RAW.endurance.filter((e) => e.test_id === testId);
+      const canvas = document.getElementById(canvasId);
+      const { ctx, w, h } = setupCanvas(canvas);
+      const c = colors();
+      const cmap = { "01-original": c.v1, "02-std-optimized": c.v2, "03-tokio-hyper": c.v3 };
+
+      const pad = { top: 14, right: 16, bottom: 26, left: 56 };
+      const plotW = w - pad.left - pad.right;
+      const plotH = h - pad.top - pad.bottom;
+
+      let maxLen = 1, maxVal = 10;
+      for (const it of items) {
+        const fullBuckets = it.buckets.length > 1 ? it.buckets.slice(0, -1) : it.buckets;
+        if (fullBuckets.length > maxLen) maxLen = fullBuckets.length;
+        for (const b of fullBuckets) if (b.rps > maxVal) maxVal = b.rps;
+      }
+      maxVal *= 1.12;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = c.border;
+      ctx.fillStyle = c.muted;
+      ctx.font = "12px monospace";
+      for (let i = 0; i <= 3; i++) {
+        const val = (maxVal * i) / 3;
+        const y = pad.top + plotH - (val / maxVal) * plotH;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(fmtNum(val), pad.left - 8, y + 4);
+      }
+
+      ctx.textAlign = "center";
+      for (let i = 0; i < maxLen; i += Math.max(1, Math.floor(maxLen / 5))) {
+        const x = pad.left + (i / Math.max(1, maxLen - 1)) * plotW;
+        ctx.fillText(((i + 1) * 0.25).toFixed(1) + "s", x, h - 6);
+      }
+
+      const cardsEl = document.getElementById(cardsId);
+      cardsEl.innerHTML = "";
+      for (const it of items) {
+        const fullBuckets = it.buckets.length > 1 ? it.buckets.slice(0, -1) : it.buckets;
+        ctx.save();
+        ctx.strokeStyle = cmap[it.version];
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i < fullBuckets.length; i++) {
+          const x = pad.left + (i / Math.max(1, maxLen - 1)) * plotW;
+          const y = pad.top + plotH - (fullBuckets[i].rps / maxVal) * plotH;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        const box = document.createElement("div");
+        box.className = "mini-box";
+        const extra = it.extrapolated_1m_secs ? `~${Math.round(it.extrapolated_1m_secs)}s est for 1M` : `${it.duration_secs.toFixed(2)}s • p99 ${it.p99_us}µs • ${it.errors} err`;
+        box.innerHTML = `<div class="muted"><span class="swatch" style="background:${cmap[it.version]};margin-right:6px;vertical-align:middle"></span>${it.version}</div><div class="big">${Math.round(it.sustained_rps).toLocaleString()} /s</div><div class="muted">${extra}</div>`;
+        cardsEl.appendChild(box);
+      }
+    }
+
+    function drawDispatchChart() {
+      const canvas = document.getElementById("dispatch-canvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      const c = colors();
+      const cmap = { "01-original": c.v1, "02-std-optimized": c.v2, "03-tokio-hyper": c.v3 };
+
+      const routeCounts = [10, 102, 502, 1002];
+      const versions = ["01-original", "02-std-optimized", "03-tokio-hyper"];
+      const pad = { top: 16, right: 16, bottom: 32, left: 66 };
+      const plotW = w - pad.left - pad.right;
+      const plotH = h - pad.top - pad.bottom;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const yFor = (rps) => {
+        if (state.logScale) {
+          const clamped = Math.max(1000, rps);
+          const ratio = (Math.log10(clamped) - 3) / 4;
+          return pad.top + plotH - ratio * plotH;
+        }
+        return pad.top + plotH - (rps / 4500000) * plotH;
+      };
+
+      ctx.strokeStyle = c.border;
+      ctx.fillStyle = c.muted;
+      ctx.font = "12px monospace";
+      const ticks = state.logScale ? [1000, 10000, 100000, 1000000, 10000000] : [0, 1500000, 3000000, 4500000];
+      for (const tick of ticks) {
+        const y = yFor(tick);
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(fmtNum(tick), pad.left - 8, y + 4);
+      }
+
+      const groupW = plotW / routeCounts.length;
+      const barW = Math.min(34, (groupW - 24) / versions.length);
+      for (let g = 0; g < routeCounts.length; g++) {
+        const rc = routeCounts[g];
+        const left = pad.left + g * groupW + (groupW - barW * versions.length - 8) / 2;
+        ctx.fillStyle = c.muted;
+        ctx.textAlign = "center";
+        ctx.fillText(rc + " routes", pad.left + (g + 0.5) * groupW, h - 10);
+        for (let v = 0; v < versions.length; v++) {
+          const item = RAW.dispatch.find((d) => d.mode === "single-core" && d.routes === rc && d.version === versions[v]);
+          if (!item) continue;
+          const x = left + v * (barW + 4);
+          const y = yFor(item.req_per_sec);
+          ctx.fillStyle = cmap[versions[v]];
+          ctx.fillRect(x, y, barW, pad.top + plotH - y);
+        }
+      }
+
+      const par = RAW.dispatch.filter((d) => d.threads > 1);
+      const summary = document.getElementById("dispatch-summary");
+      let rows = "";
+      for (const p of par) {
+        rows += `<div class="row-between"><span>${p.version}</span><strong>${fmtNum(p.req_per_sec)}/s (${p.duration_secs.toFixed(2)}s)</strong></div>`;
+      }
+      summary.innerHTML = `
+        <div class="mini-box">
+          <div class="muted" style="margin-bottom:6px">All-Core Zipfian Flood (${par[0] ? fmtNum(par[0].total_requests) : ''} reqs)</div>
+          ${rows}
+          <div class="muted" style="margin-top:6px">01-original Services is !Sync (single-threaded only).</div>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderHeaderAndKpis();
+      renderTabs();
+      renderTable();
+      drawTrafficChart();
+      renderEndurance("million_keep_alive", "endurance-1m-canvas", "endurance-1m-cards");
+      renderEndurance("two_million_pipelined", "endurance-2m-canvas", "endurance-2m-cards");
+      drawDispatchChart();
+    }
+
+    document.querySelectorAll(".metric-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.metric = btn.dataset.metric;
+        renderTabs();
+        drawTrafficChart();
+      });
+    });
+    document.querySelectorAll(".series-toggle").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        state.visible[cb.dataset.series] = cb.checked;
+        drawTrafficChart();
+      });
+    });
+    document.getElementById("toggle-load-shape").addEventListener("change", (e) => {
+      state.showLoadShape = e.target.checked;
+      drawTrafficChart();
+    });
+    document.getElementById("toggle-log-scale").addEventListener("click", (e) => {
+      state.logScale = !state.logScale;
+      e.target.textContent = "Scale: " + (state.logScale ? "Log" : "Linear");
+      drawDispatchChart();
+    });
+    document.getElementById("theme-toggle").addEventListener("click", (e) => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      e.target.textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+      renderAll();
+    });
+
+    const trafficCanvas = document.getElementById("traffic-canvas");
+    trafficCanvas.addEventListener("mousemove", (e) => {
+      const rect = trafficCanvas.getBoundingClientRect();
+      const plotW = rect.width - 120;
+      const relX = (e.clientX - rect.left - 66) / Math.max(1, plotW);
+      const refRun = RAW.graphs.find((g) => g.graph_id === state.graphId && g.version === "03-tokio-hyper");
+      const n = refRun ? refRun.buckets.length : 1;
+      state.hoverIdx = relX >= 0 && relX <= 1 ? Math.round(relX * (n - 1)) : -1;
+      drawTrafficChart();
+    });
+    trafficCanvas.addEventListener("mouseleave", () => {
+      state.hoverIdx = -1;
+      drawTrafficChart();
+    });
+    window.addEventListener("resize", renderAll);
+    renderAll();
+  </script>
+</body>
+</html>

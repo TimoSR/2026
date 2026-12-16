@@ -1,8 +1,9 @@
 use std::future::Future;
+use std::net::TcpListener as StdTcpListener;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 
 use tokio::net::TcpListener;
-use tokio::runtime::Builder as RuntimeBuilder;
 use tokio::signal;
 
 use crate::config::ServerConfig;
@@ -51,6 +52,8 @@ pub(crate) struct RouterState
     middlewares: Vec<Middleware>,
     services: Services,
     error_handling_enabled: bool,
+    inline_error_handling: bool,
+    has_route_middlewares: bool,
 }
 
 impl RouterState
@@ -73,12 +76,62 @@ impl RouterState
             middlewares: Vec::new(),
             services: Services::new(),
             error_handling_enabled: false,
+            inline_error_handling: false,
+            has_route_middlewares: false,
         };
+    }
+
+    pub(crate) fn needs_request_headers(&self) -> bool
+    {
+        return !self.middlewares.is_empty() || self.has_route_middlewares;
     }
 
     pub(crate) fn handle(&self, request: &Request) -> Response
     {
+        if self.middlewares.is_empty()
+        {
+            if self.inline_error_handling
+            {
+                return self.dispatch_with_error_handling(request);
+            }
+            return self.dispatch(request);
+        }
         return self.run_chain(self.middlewares.len(), request);
+    }
+
+    /// Zero-copy hot path when no global or route-scoped middlewares inspect `Request`.
+    pub(crate) fn handle_parts_fast(&self, method: &str, path: &str) -> Response
+    {
+        if self.inline_error_handling
+        {
+            let response = match panic::catch_unwind(AssertUnwindSafe(|| {
+                self.dispatch_parts_fast(method, path)
+            }))
+            {
+                Ok(resp) => resp,
+                Err(_) => Response::internal_error("internal error"),
+            };
+            if response.status >= 500
+            {
+                eprintln!("request failed: {} {path}", response.status);
+            }
+            return response;
+        }
+        return self.dispatch_parts_fast(method, path);
+    }
+
+    fn dispatch_with_error_handling(&self, request: &Request) -> Response
+    {
+        let response = match panic::catch_unwind(AssertUnwindSafe(|| self.dispatch(request)))
+        {
+            Ok(resp) => resp,
+            Err(_) => Response::internal_error("internal error"),
+        };
+        if response.status >= 500
+        {
+            eprintln!("request failed: {} {}", response.status, request.path);
+        }
+        return response;
     }
 
     // Runs the global middlewares from the outside in, then dispatches to the matching route.
@@ -86,6 +139,10 @@ impl RouterState
     {
         if remaining == 0
         {
+            if self.inline_error_handling
+            {
+                return self.dispatch_with_error_handling(request);
+            }
             return self.dispatch(request);
         }
         let middleware = self.middlewares[remaining - 1];
@@ -113,26 +170,26 @@ impl RouterState
         });
     }
 
-    fn dispatch(&self, request: &Request) -> Response
+    fn match_route<'path>(
+        &self,
+        method: &str,
+        path: &'path str,
+        best_params: &mut CapturedParams<'path>,
+    ) -> Option<RouteMatchMeta>
     {
         let mut best_meta: Option<RouteMatchMeta> = None;
-        let mut best_params = CapturedParams::new();
 
-        if let Some(standard) = StandardMethod::from_str_ignore_case(&request.method)
+        if let Some(standard) = StandardMethod::from_str_ignore_case(method)
         {
-            self.standard_trees[standard.index()].find(
-                &request.path,
-                &mut best_meta,
-                &mut best_params,
-            );
+            self.standard_trees[standard.index()].find(path, &mut best_meta, best_params);
         }
         else
         {
             for (custom_name, tree) in &self.custom_trees
             {
-                if custom_name.eq_ignore_ascii_case(&request.method)
+                if custom_name.eq_ignore_ascii_case(method)
                 {
-                    tree.find(&request.path, &mut best_meta, &mut best_params);
+                    tree.find(path, &mut best_meta, best_params);
                     break;
                 }
             }
@@ -140,16 +197,36 @@ impl RouterState
 
         if !self.any_method_tree.is_empty()
         {
-            self.any_method_tree
-                .find(&request.path, &mut best_meta, &mut best_params);
+            self.any_method_tree.find(path, &mut best_meta, best_params);
         }
 
-        if let Some(matched) = best_meta
+        return best_meta;
+    }
+
+    fn dispatch(&self, request: &Request) -> Response
+    {
+        let mut best_params = CapturedParams::new();
+        if let Some(matched) = self.match_route(&request.method, &request.path, &mut best_params)
         {
             let route = &self.routes[matched.route_index];
             return self.run_route_chain(route, 0, request, best_params.as_slice());
         }
         if request.path == "/"
+        {
+            return self.overview();
+        }
+        return Response::not_found("not found");
+    }
+
+    fn dispatch_parts_fast(&self, method: &str, path: &str) -> Response
+    {
+        let mut best_params = CapturedParams::new();
+        if let Some(matched) = self.match_route(method, path, &mut best_params)
+        {
+            let route = &self.routes[matched.route_index];
+            return (route.handler)(&self.services, best_params.as_slice());
+        }
+        if path == "/"
         {
             return self.overview();
         }
@@ -189,6 +266,10 @@ impl RouterState
         handler: RouteHandler,
     )
     {
+        if !middlewares.is_empty()
+        {
+            self.has_route_middlewares = true;
+        }
         let static_segment_count = count_static_segments(pattern);
 
         for existing_index in 0..self.routes.len()
@@ -283,7 +364,9 @@ impl Router
         return Arc::get_mut(&mut self.state);
     }
 
-    pub(crate) fn mark_error_handling_enabled(&mut self) -> bool
+    /// Enables built-in error handling. Returns `true` if caller should still register
+    /// legacy middleware layers (needed only when user `.layer(...)` already precedes it).
+    pub(crate) fn enable_error_handling(&mut self) -> bool
     {
         let Some(state) = self.state_mut()
         else
@@ -295,6 +378,11 @@ impl Router
             return false;
         }
         state.error_handling_enabled = true;
+        if state.middlewares.is_empty()
+        {
+            state.inline_error_handling = true;
+            return false;
+        }
         return true;
     }
 
@@ -396,32 +484,43 @@ impl Router
         self.serve_with_config(ServerConfig::new(address));
     }
 
-    /// Listens on the configured address using a multi-core Tokio + Hyper runtime until Ctrl+C.
+    /// Listens on the configured address using a thread-per-core Tokio + Hyper runtime until Ctrl+C.
     pub fn serve_with_config(&self, config: ServerConfig)
     {
-        let worker_count = if config.worker_threads == 0
+        let listener = match StdTcpListener::bind(&config.address)
         {
-            1
-        }
-        else
-        {
-            config.worker_threads
-        };
-
-        let runtime = match RuntimeBuilder::new_multi_thread()
-            .worker_threads(worker_count)
-            .enable_all()
-            .build()
-        {
-            Ok(runtime) => runtime,
+            Ok(listener) => listener,
             Err(error) =>
             {
-                eprintln!("could not start async runtime: {error}");
+                eprintln!("could not bind {}: {error}", config.address);
                 return;
             }
         };
 
-        runtime.block_on(self.serve_with_config_async(config));
+        println!(
+            "listening on http://{} (tokio+hyper thread-per-core, {} workers, http2={}, press Ctrl+C to stop)",
+            config.address, config.worker_threads, config.http2
+        );
+
+        let router_state = Arc::clone(&self.state);
+        http::serve_thread_per_core(listener, router_state, config, async {
+            let _ = signal::ctrl_c().await;
+        });
+
+        println!("shutting down");
+    }
+
+    #[cfg(test)]
+    pub(crate) fn serve_std_listener_thread_per_core<ShutdownSignal>(
+        &self,
+        listener: StdTcpListener,
+        config: ServerConfig,
+        shutdown_signal: ShutdownSignal,
+    ) where
+        ShutdownSignal: Future<Output = ()>,
+    {
+        let router_state = Arc::clone(&self.state);
+        http::serve_thread_per_core(listener, router_state, config, shutdown_signal);
     }
 
     /// Async entry point for callers already running inside a Tokio runtime.
