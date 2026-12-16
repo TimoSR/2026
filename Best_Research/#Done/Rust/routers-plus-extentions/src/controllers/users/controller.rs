@@ -23,7 +23,8 @@ impl UsersController
     #[get("{id}")]
     fn get(store: &UserStore, id: usize) -> router::Response
     {
-        let Some(user_name) = store.get(id) else
+        let Some(user_name) = store.get(id)
+        else
         {
             return router::not_found("no such user");
         };
