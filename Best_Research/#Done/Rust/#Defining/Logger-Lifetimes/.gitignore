@@ -1,0 +1,6 @@
+# Cargo (Rust)
+target/
+
+# xmake (C++)
+build/
+.xmake/
