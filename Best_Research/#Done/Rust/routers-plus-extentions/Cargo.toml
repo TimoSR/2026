@@ -1,0 +1,33 @@
+[package]
+name = "routers-plus-extentions"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "app"
+path = "src/_lib.rs"
+
+[workspace]
+members = [".", "router", "router/router_macros"]
+default-members = [".", "router", "router/router_macros"]
+
+[workspace.dependencies]
+router = { path = "router" }
+router_macros = { path = "router/router_macros" }
+
+[dependencies]
+router = { workspace = true }
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
+# Plain loops and control flow are preferred over `.iter()` / `.map()` in this codebase.
+explicit_counter_loop = "allow"
+manual_find = "allow"
+manual_map = "allow"
+needless_range_loop = "allow"
+# Functions end with an explicit `return value;` in this codebase.
+needless_return = "allow"
+# A file lists the crates it uses at its top (`use router;`).
+single_component_path_imports = "allow"
