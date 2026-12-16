@@ -1,0 +1,18 @@
+[package]
+name = "router"
+version = "0.3.0"
+edition = "2024"
+
+[lib]
+path = "src/_lib.rs"
+
+[dependencies]
+bytes = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+router_macros = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

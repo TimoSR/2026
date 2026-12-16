@@ -6,5 +6,11 @@
     "rust-analyzer.rustfmt.extraArgs": [
         "+nightly"
     ],
-    "rust-analyzer.cargo.targetDir": true
+    "rust-analyzer.cargo.targetDir": true,
+    "rust-analyzer.linkedProjects": [
+        "01-original/Cargo.toml",
+        "02-std-optimized/Cargo.toml",
+        "03-tokio-hyper/Cargo.toml",
+        "benchmarks/Cargo.toml"
+    ]
 }

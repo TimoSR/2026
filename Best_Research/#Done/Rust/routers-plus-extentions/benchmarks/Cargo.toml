@@ -1,0 +1,23 @@
+[package]
+name = "router-benchmarks"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "bench_suite"
+path = "src/_lib.rs"
+
+[workspace]
+
+[dependencies]
+router_original = { package = "router", path = "../01-original/router" }
+router_std_optimized = { package = "router", path = "../02-std-optimized/router" }
+router_tokio_hyper = { package = "router", path = "../03-tokio-hyper/router" }
+
+[lints.clippy]
+explicit_counter_loop = "allow"
+manual_find = "allow"
+manual_map = "allow"
+needless_range_loop = "allow"
+needless_return = "allow"
+single_component_path_imports = "allow"
