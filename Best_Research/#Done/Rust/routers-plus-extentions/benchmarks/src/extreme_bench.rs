@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::ascii_graph;
 use crate::dashboard;
 use crate::dispatch_bench::{self, DispatchResult};
+use crate::os_process;
 use crate::traffic::{self, GraphRunResult, LatencyHistogram, TrafficBucket, TrafficProfile};
 
 type SharedBool = Arc<AtomicBool>;
@@ -19,10 +20,10 @@ type SharedU64 = Arc<AtomicU64>;
 type SharedRequests = Arc<Vec<Vec<u8>>>;
 type SharedBucketMap = Arc<Mutex<Vec<BucketAccumulator>>>;
 
-const EXTREME_ROUTE_COUNT: usize = 500;
-const MILLION_KEEP_ALIVE_TARGET: u64 = 1_000_000;
+pub(crate) const EXTREME_ROUTE_COUNT: usize = 500;
+pub(crate) const MILLION_KEEP_ALIVE_TARGET: u64 = 1_000_000;
 const MILLION_PIPELINED_TARGET: u64 = 2_000_000;
-const ORIGINAL_LIVE_SAMPLE_TARGET: u64 = 3_000;
+pub(crate) const ORIGINAL_LIVE_SAMPLE_TARGET: u64 = 3_000;
 const PIPELINE_DEPTH: usize = 16;
 
 struct BucketAccumulator
@@ -44,9 +45,20 @@ impl BucketAccumulator
     }
 }
 
-struct ManagedSubprocess
+pub(crate) struct ManagedSubprocess
 {
     child: Child,
+}
+
+impl ManagedSubprocess
+{
+    /// CPU time (user + kernel) the server process has used so far, where the platform
+    /// reports it.
+    pub(crate) fn cpu_seconds(&self) -> Option<f64>
+    {
+        let cpu_seconds = os_process::child_cpu_seconds(&self.child);
+        return cpu_seconds;
+    }
 }
 
 impl Drop for ManagedSubprocess
@@ -74,6 +86,7 @@ pub struct MillionEnduranceResult
     pub p95_us: u64,
     pub p99_us: u64,
     pub max_us: u64,
+    pub mean_us: u64,
     pub extrapolated_1m_secs: Option<f64>,
     pub buckets: Vec<TrafficBucket>,
 }
@@ -399,8 +412,11 @@ pub fn run_extreme_suite()
     }
 }
 
-fn spawn_host_server(version_code: &str, port: u16, route_count: usize)
--> Option<ManagedSubprocess>
+pub(crate) fn spawn_host_server(
+    version_code: &str,
+    port: u16,
+    route_count: usize,
+) -> Option<ManagedSubprocess>
 {
     let exe = std::env::current_exe().ok()?;
     let address = format!("127.0.0.1:{port}");
@@ -446,8 +462,22 @@ fn run_traffic_graph_against_version(
 {
     let server = spawn_host_server(version_code, port, route_count)?;
     let address = format!("127.0.0.1:{port}");
+    let result = run_traffic_graph_against_address(&address, version_label, route_count, profile);
+    drop(server);
+    return Some(result);
+}
+
+/// Drives one traffic profile with the harness's own clients against a server that is already
+/// listening on `address`. The caller owns the server process.
+pub(crate) fn run_traffic_graph_against_address(
+    address: &str,
+    version_label: &str,
+    route_count: usize,
+    profile: &TrafficProfile,
+) -> GraphRunResult
+{
     let request_table: SharedRequests =
-        Arc::new(traffic::build_zipfian_request_table(&address, route_count));
+        Arc::new(traffic::build_zipfian_request_table(address, route_count));
 
     let num_steps = profile.steps.len();
     let mut initial_buckets = Vec::with_capacity(num_steps);
@@ -464,7 +494,7 @@ fn run_traffic_graph_against_version(
     let mut handles = Vec::with_capacity(profile.max_workers);
     for worker_id in 0..profile.max_workers
     {
-        let worker_addr = address.clone();
+        let worker_addr = String::from(address);
         let worker_requests = Arc::clone(&request_table);
         let worker_buckets = Arc::clone(&bucket_store);
         let worker_target = Arc::clone(&active_target);
@@ -493,7 +523,7 @@ fn run_traffic_graph_against_version(
         let step = profile.steps[step_index];
         active_target.store(step.active_clients, Ordering::Release);
 
-        adjust_stalled_sockets(&address, &mut stalled_sockets, step.stalled_clients);
+        adjust_stalled_sockets(address, &mut stalled_sockets, step.stalled_clients);
 
         let target_end = started + Duration::from_millis(((step_index + 1) as u64) * bucket_ms);
         let now = Instant::now();
@@ -513,7 +543,6 @@ fn run_traffic_graph_against_version(
     }
 
     let total_elapsed = started.elapsed().as_secs_f64();
-    drop(server);
 
     let guard = match bucket_store.lock()
     {
@@ -557,7 +586,7 @@ fn run_traffic_graph_against_version(
 
     let avg_rps = (total_requests as f64) / total_elapsed.max(0.001);
 
-    return Some(GraphRunResult {
+    return GraphRunResult {
         graph_id: String::from(profile.id),
         graph_name: String::from(profile.name),
         version: String::from(version_label),
@@ -566,11 +595,12 @@ fn run_traffic_graph_against_version(
         duration_secs: total_elapsed,
         avg_rps,
         peak_rps,
+        overall_mean_us: overall_hist.mean_us(),
         overall_p50_us: overall_hist.percentile_us(0.50),
         overall_p95_us: overall_hist.percentile_us(0.95),
         overall_p99_us: overall_hist.percentile_us(0.99),
         buckets,
-    });
+    };
 }
 
 fn adjust_stalled_sockets(address: &str, sockets: &mut Vec<TcpStream>, desired: usize)
@@ -766,8 +796,36 @@ fn run_million_endurance(
 {
     let server = spawn_host_server(version_code, port, route_count)?;
     let address = format!("127.0.0.1:{port}");
+    let result = run_endurance_against_address(
+        test_id,
+        test_name,
+        version_label,
+        &address,
+        route_count,
+        target_requests,
+        concurrency,
+        pipeline_depth,
+    );
+    drop(server);
+    return Some(result);
+}
+
+/// Sends `target_requests` with the harness's own clients to a server that is already
+/// listening on `address`. The caller owns the server process.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_endurance_against_address(
+    test_id: &str,
+    test_name: &str,
+    version_label: &str,
+    address: &str,
+    route_count: usize,
+    target_requests: u64,
+    concurrency: usize,
+    pipeline_depth: usize,
+) -> MillionEnduranceResult
+{
     let request_table: SharedRequests =
-        Arc::new(traffic::build_zipfian_request_table(&address, route_count));
+        Arc::new(traffic::build_zipfian_request_table(address, route_count));
 
     let completed_total: SharedU64 = Arc::new(AtomicU64::new(0));
     let error_total: SharedU64 = Arc::new(AtomicU64::new(0));
@@ -787,7 +845,7 @@ fn run_million_endurance(
 
     for worker_id in 0..concurrency
     {
-        let worker_addr = address.clone();
+        let worker_addr = String::from(address);
         let worker_reqs = Arc::clone(&request_table);
         let worker_completed = Arc::clone(&completed_total);
         let worker_errors = Arc::clone(&error_total);
@@ -827,7 +885,6 @@ fn run_million_endurance(
 
     let elapsed = started.elapsed().as_secs_f64();
     let tick = ((started.elapsed().as_millis() as u64) / bucket_ms) as usize;
-    drop(server);
 
     let completed = completed_total.load(Ordering::Relaxed);
     let errors = error_total.load(Ordering::Relaxed);
@@ -892,7 +949,7 @@ fn run_million_endurance(
         errors
     );
 
-    return Some(MillionEnduranceResult {
+    return MillionEnduranceResult {
         test_id: String::from(test_id),
         test_name: String::from(test_name),
         version: String::from(version_label),
@@ -906,9 +963,10 @@ fn run_million_endurance(
         p95_us: overall_hist.percentile_us(0.95),
         p99_us: overall_hist.percentile_us(0.99),
         max_us: overall_hist.max_us(),
+        mean_us: overall_hist.mean_us(),
         extrapolated_1m_secs,
         buckets,
-    });
+    };
 }
 
 #[allow(clippy::too_many_arguments)]

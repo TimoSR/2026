@@ -1,10 +1,16 @@
 use std::env;
+use std::process;
 
 use bench_suite;
 
 fn main()
 {
     let args: Vec<String> = env::args().collect();
+
+    // Every mode measures or serves: none of them should be slowed down by the state of the
+    // window the benchmark was started from, and all of them should say which power mode the
+    // machine was in.
+    bench_suite::prepare_benchmark_process();
 
     if args.len() >= 5 && args[1] == "--serve"
     {
@@ -27,6 +33,21 @@ fn main()
         {
             Ok(path) => println!("Generated dashboard at {}", path.display()),
             Err(error) => eprintln!("could not generate dashboard: {error}"),
+        }
+        return;
+    }
+
+    if args.len() >= 2 && args[1] == "k6"
+    {
+        let outcome = match bench_suite::K6ComparisonOptions::from_arguments(&args[2..])
+        {
+            Ok(options) => bench_suite::run_k6_comparison(options),
+            Err(message) => Err(message),
+        };
+        if let Err(message) = outcome
+        {
+            eprintln!("{message}");
+            process::exit(1);
         }
         return;
     }

@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::os_process;
+
 type SharedStopFlag = Arc<AtomicBool>;
 type SharedCounter = Arc<AtomicUsize>;
 
@@ -196,6 +198,9 @@ fn start_server(binary_path: &Path) -> Option<RunningServer>
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // The version's own binary does not opt out of power throttling itself, and the setting is
+    // not inherited, so the harness applies it. A refusal only means the server may be throttled.
+    let _ = os_process::exempt_child_from_power_throttling(&child);
     let server = RunningServer { child };
 
     let deadline = Instant::now() + Duration::from_secs(10);

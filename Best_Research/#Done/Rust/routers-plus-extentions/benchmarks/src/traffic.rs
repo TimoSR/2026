@@ -28,6 +28,7 @@ pub struct GraphRunResult
     pub duration_secs: f64,
     pub avg_rps: f64,
     pub peak_rps: f64,
+    pub overall_mean_us: u64,
     pub overall_p50_us: u64,
     pub overall_p95_us: u64,
     pub overall_p99_us: u64,
@@ -271,7 +272,23 @@ pub fn capped_profile_for_original(profile: &TrafficProfile) -> TrafficProfile
 /// 5% `/health`, and 5% 404 misses.
 pub fn build_zipfian_request_table(host_header: &str, route_count: usize) -> Vec<Vec<u8>>
 {
-    let mut table: Vec<Vec<u8>> = Vec::with_capacity(100);
+    let paths = build_zipfian_path_table(route_count);
+    let mut table: Vec<Vec<u8>> = Vec::with_capacity(paths.len());
+
+    for path in &paths
+    {
+        let raw = format!("GET {path} HTTP/1.1\r\nHost: {host_header}\r\n\r\n");
+        table.push(raw.into_bytes());
+    }
+
+    return table;
+}
+
+/// The 100 request paths of the Zipfian traffic cycle, in cycle order. Every load generator
+/// (the harness's own clients and external tools such as k6) replays this one table.
+pub fn build_zipfian_path_table(route_count: usize) -> Vec<String>
+{
+    let mut table: Vec<String> = Vec::with_capacity(100);
     let safe_routes = if route_count == 0 { 1 } else { route_count };
 
     for slot in 0..100
@@ -304,14 +321,26 @@ pub fn build_zipfian_request_table(host_header: &str, route_count: usize) -> Vec
         }
         else
         {
-            format!("/not-found/{slot}")
+            format!("{ZIPFIAN_MISS_PREFIX}{slot}")
         };
 
-        let raw = format!("GET {path} HTTP/1.1\r\nHost: {host_header}\r\n\r\n");
-        table.push(raw.into_bytes());
+        table.push(path);
     }
 
     return table;
+}
+
+/// Path prefix of the deliberate 404 misses in the Zipfian traffic cycle.
+const ZIPFIAN_MISS_PREFIX: &str = "/not-found/";
+
+/// The HTTP status a correct server gives for a path of the Zipfian traffic cycle.
+pub fn expected_status_for_zipfian_path(path: &str) -> u16
+{
+    if path.starts_with(ZIPFIAN_MISS_PREFIX)
+    {
+        return 404;
+    }
+    return 200;
 }
 
 /// Compact log-linear latency histogram in microseconds (0..=10s) for lock-free per-bucket stats.
@@ -321,6 +350,7 @@ pub struct LatencyHistogram
 {
     counts: Vec<u64>,
     total: u64,
+    sum_us: u64,
     max_us: u64,
 }
 
@@ -331,6 +361,7 @@ impl LatencyHistogram
         return LatencyHistogram {
             counts: vec![0; 4096],
             total: 0,
+            sum_us: 0,
             max_us: 0,
         };
     }
@@ -340,6 +371,7 @@ impl LatencyHistogram
         let bucket = us_to_bucket(latency_us);
         self.counts[bucket] += 1;
         self.total += 1;
+        self.sum_us += latency_us;
         if latency_us > self.max_us
         {
             self.max_us = latency_us;
@@ -353,6 +385,7 @@ impl LatencyHistogram
             self.counts[index] += other.counts[index];
         }
         self.total += other.total;
+        self.sum_us += other.sum_us;
         if other.max_us > self.max_us
         {
             self.max_us = other.max_us;
@@ -363,12 +396,23 @@ impl LatencyHistogram
     {
         self.counts.fill(0);
         self.total = 0;
+        self.sum_us = 0;
         self.max_us = 0;
     }
 
     pub fn max_us(&self) -> u64
     {
         return self.max_us;
+    }
+
+    /// Exact arithmetic mean of every recorded latency (not derived from the buckets).
+    pub fn mean_us(&self) -> u64
+    {
+        if self.total == 0
+        {
+            return 0;
+        }
+        return self.sum_us / self.total;
     }
 
     pub fn percentile_us(&self, percentile: f64) -> u64
